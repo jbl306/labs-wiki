@@ -2,8 +2,8 @@
 title: "MemPalace"
 type: entity
 created: 2026-04-11
-last_verified: 2026-04-11
-source_hash: "101bef9011616b455e60e17998c3f1b308c5cab895c27a19c5a6f4d028ffcfb8"
+last_verified: 2026-11-29
+source_hash: "292adb6a15044843688d62e79f812fa01f743df73377c8a2c7f8e61040bf08c3"
 sources:
   - raw/2026-04-22-copilot-session-labs-wiki-full-review-report-b585f2e1.md
   - raw/backfill-copilot-sessions-2026-04-18/2026-04-18-copilot-session-reworking-docs-for-copilot-opencode-4710bc64.md
@@ -15,7 +15,6 @@ sources:
   - raw/2026-04-18-copilot-session-session-wiki-promotion-405414ae.md
   - raw/2026-04-18-copilot-session-nba-ml-oom-fix-and-docs-cleanup-52d24b9f.md
   - raw/2026-04-18-copilot-session-homepage-overhaul-and-resource-tuning-79cdb38d.md
-  - raw/2026-04-17-watcher-e2e-validation.md
   - raw/2026-04-11-httpsgithubcommilla-jovovichmempalace.md
 quality_score: 95
 concepts:
@@ -35,21 +34,11 @@ tags: [ai, memory, tool, open-source]
 
 ## Overview
 
-MemPalace is an open-source, local-first AI memory system designed to organize and retrieve conversational and project data with high fidelity. It employs a palace-inspired hierarchical structure and achieves state-of-the-art recall on the LongMemEval benchmark by storing raw verbatim exchanges and leveraging semantic search. The system is adaptable, runs entirely on the user's machine, and integrates with popular AI tools via MCP.
+MemPalace stores conversation and project text locally and retrieves it through semantic search. The [[Palace Memory Architecture]] organizes original text in drawers, grouped by topic and project. The project provides a CLI and a Model Context Protocol (MCP) server. Its default search backend is [[ChromaDB]]. [Project repository](https://github.com/MemPalace/mempalace)
 
-## Key Facts
+## Benchmark
 
-| Field | Value |
-|-------|-------|
-| Type | Tool |
-| Created | 2026 |
-| Creator | milla-jovovich |
-| URL | https://github.com/milla-jovovich/mempalace |
-| Status | Active |
-
-## Relevance
-
-MemPalace addresses the problem of ephemeral AI conversations by preserving every decision, debugging session, and debate in a structured, navigable memory. Its architecture yields significant retrieval improvements and supports both solo and team workflows, making it a leading solution for persistent AI memory.
+The maintainers report 96.6% recall at five on 500 LongMemEval questions using raw semantic search. This metric asks whether the relevant session appeared among the first five results. Answer generation is evaluated separately. [Upstream benchmark description](https://github.com/MemPalace/mempalace#benchmarks)
 
 ## Associated Concepts
 
@@ -61,12 +50,11 @@ MemPalace addresses the problem of ephemeral AI conversations by preserving ever
 
 - **[[AAAK Compression Dialect]]** — co-mentioned in source (Tool)
 - **[[ChromaDB]]** — co-mentioned in source (Tool)
-- **[[MCP (MemPalace Control Protocol)]]** — co-mentioned in source (Tool)
+- **[[MCP (MemPalace Control Protocol)|MemPalace MCP integration]]** — exposes memory operations to clients through the Model Context Protocol.
 
 ## Sources
 
 - [[milla-jovovich/mempalace]] — where this entity was mentioned
-- [[Watcher E2E Validation]] — additional source
 - [[Copilot Session Checkpoint: Homepage Overhaul And Resource Tuning]] — additional source
 - [[Copilot Session Checkpoint: NBA ML OOM Fix And Docs Cleanup]] — additional source
 - [[Copilot Session Checkpoint: Session Wiki Promotion]] — additional source

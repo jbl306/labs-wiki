@@ -19,7 +19,7 @@ related:
   - "[[MemPalace]]"
   - "[[Copilot CLI]]"
 tags: [copilot-session, checkpoint, nba-ml-engine, backtesting, prop-lines, sportsgameodds, dashboard, data-integrity]
-tier: hot
+tier: archive
 checkpoint_class: project-progress
 retention_mode: compress
 knowledge_state: ingested

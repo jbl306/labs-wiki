@@ -19,7 +19,7 @@ related:
   - "[[FastAPI]]"
   - "[[PostgreSQL]]"
 tags: [copilot-session, checkpoint, durable-knowledge, spatial-design-studio, homelab, deployment, agents, ui-ux]
-tier: hot
+tier: archive
 checkpoint_class: project-progress
 retention_mode: compress
 knowledge_state: ingested

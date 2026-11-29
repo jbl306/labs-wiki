@@ -2,52 +2,31 @@
 title: "MemPalace-Watcher"
 type: entity
 created: 2026-04-17
-last_verified: 2026-04-22
-source_hash: "7bf8bbb0c432057091205c5fe544f18bb53336cae63d1397730656c15195deab"
+last_verified: 2026-11-29
+source_hash: "a716e4e1098fa35ca80ab5e3920f8aeee1fcf2d55f18c8c6f320366f1f598a74"
 sources:
   - raw/2026-04-18-copilot-session-fixing-mempalace-timeouts-d94dbf3b.md
-  - raw/2026-04-17-watcher-e2e-validation.md
 quality_score: 66
 concepts:
   - mempalace-watcher
 related:
   - "[[End-To-End Validation In Live Memory Loops]]"
   - "[[MemPalace]]"
-  - "[[Watcher E2E Validation]]"
+  - "[[Copilot Session Checkpoint: Fixing MemPalace Timeouts]]"
 tier: hot
 tags: [memory, watcher, agentic-workflows]
 ---
 
 # MemPalace-Watcher
 
-## Overview
+The April 18, 2026 homelab checkpoint describes a local watcher that detected file changes and launched mining jobs for [[MemPalace]]. Concurrent jobs could contend for the database. A failed job could also advance the watcher’s fingerprint and prevent a retry of the same change.
 
-MemPalace-Watcher is a component responsible for monitoring live memory environments and detecting new artifacts for mining. It operates within the MemPalace architecture, scanning for relevant files and triggering downstream processes to codify knowledge.
+## April repair
 
-## Key Facts
+The checkpoint records three changes to the script. It serialized mining jobs, retried failures, and advanced the fingerprint only after a successful run. Follow-up tasks waited for mining to succeed.
 
-| Field | Value |
-|-------|-------|
-| Type | Tool |
-| Created | Unknown |
-| Creator | Unknown |
-| URL | N/A |
-| Status | Active |
-
-## Relevance
-
-MemPalace-Watcher is crucial for maintaining up-to-date memory in agentic workflows. Its ability to detect artifacts and initiate mining within strict timeframes ensures the reliability and responsiveness of persistent knowledge systems.
-
-## Associated Concepts
-
-- **[[End-To-End Validation In Live Memory Loops]]** — MemPalace-Watcher is the primary agent responsible for detection and mining in E2E validation.
-- **[[MemPalace]]** — Operates within the MemPalace memory architecture.
-
-## Related Entities
-
-- **[[MemPalace]]** — Parent architecture
+The operator stopped the watcher for index repair and verified a direct CLI search afterward. Restarting the watcher was still an open task at the end of that checkpoint. [[End-To-End Validation In Live Memory Loops]] explains which part of the path that search exercised.
 
 ## Sources
 
-- [[Watcher E2E Validation]] — where this entity was mentioned
-- [[Copilot Session Checkpoint: Fixing MemPalace Timeouts]] — additional source
+- [[Copilot Session Checkpoint: Fixing MemPalace Timeouts]]

@@ -8,6 +8,8 @@ sources:
   - raw/2026-05-30-copilot-session-building-jbl-dev-kit-multiagent-workflow-697863e5.md
 tags: [copilot-session, jbl-dev-kit, multiagent-workflow, runtime-agnostic, worktrees, agent-orchestration, token-optimization]
 tier: hot
+checkpoint_class: durable-workflow
+retention_mode: retain
 knowledge_state: ingested
 ingest_method: copilot-cli-gpt-5.4
 quality_score: 76

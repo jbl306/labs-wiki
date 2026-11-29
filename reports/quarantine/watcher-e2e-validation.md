@@ -19,6 +19,8 @@ tags: [test, testing, memory-loop, watcher, validation, agentic-workflows]
 
 # Watcher E2E Validation
 
+> Archived November 29, 2026. The raw April 17 note named below is missing from the public corpus and its reachable Git history. This is the historical compiled summary. The proposed 90-second window has no surviving measurement here. The [original concept page at revision 48aa48f](https://github.com/jbl306/labs-wiki/blob/48aa48f690697240fb3aee37981ccaa8582bfbe9/wiki/concepts/end-to-end-validation-in-live-memory-loops.md) preserves the interpretation originally derived from it.
+
 ## Summary
 
 This document describes a synthetic test file used to validate the end-to-end (E2E) operation of a live memory loop involving the mempalace-watcher. The test checks whether the watcher can detect and mine the file within a specified timeframe, ensuring the loop's responsiveness and reliability.

@@ -210,6 +210,13 @@ button.legend-row[aria-pressed="true"] { background: #d7e8da; color: #123f32; fo
 .node-content p, .node-content ol, .node-content ul { margin: .6em 0; }
 .node-content ol, .node-content ul { padding-left: 1.5em; }
 .node-content code { color: #285c4c; background: #e2e9dd; padding: 1px 3px; border-radius: 3px; font: .88em var(--mono); }
+.node-content .table-scroll { overflow-x: auto; margin: .7em 0; border: 1px solid var(--line); border-radius: 5px; }
+.node-content table { width: 100%; border-collapse: collapse; font-size: .93em; }
+.node-content th, .node-content td { min-width: 6em; padding: 6px 9px; text-align: left; vertical-align: top; }
+.node-content th { background: #e9ede3; }
+.node-content td { border-top: 1px solid var(--line); }
+.node-content .align-center { text-align: center; }
+.node-content .align-right { text-align: right; }
 .node-content pre { overflow-x: auto; padding: 12px; border: 1px solid var(--line); }
 .node-content pre code { padding: 0; background: transparent; }
 .node-content a { color: var(--teal); text-underline-offset: 2px; }

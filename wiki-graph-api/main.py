@@ -30,7 +30,7 @@ import re
 import time
 from collections import Counter
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -624,6 +624,61 @@ def _percentile(values: list[float], pct: float) -> float:
     return float(s[low] + (s[high] - s[low]) * frac)
 
 
+DEDUPE_MAX_AGE_DAYS = 30
+
+
+def _dedupe_health(nodes: list[dict[str, Any]]) -> dict[str, Any]:
+    path = WIKI_PATH / "graph" / "dedupe-candidates-latest.json"
+    info = {
+        "dedupe_candidate_count": None,
+        "dedupe_status": "unavailable",
+        "dedupe_note": None,
+        "dedupe_report": None,
+    }
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(report, dict):
+            raise ValueError("expected an audit summary")
+        generated = date.fromisoformat(report["generated"])
+        age_days = (datetime.now(timezone.utc).date() - generated).days
+        if age_days < 0:
+            raise ValueError("future audit date")
+        scanned, pairs, clusters = (report[k] for k in ("scanned_page_count", "candidate_count", "cluster_count"))
+        if any(type(n) is not int or n < 0 for n in (scanned, pairs, clusters)):
+            raise ValueError("invalid scan counts")
+        if (scanned == 0 or pairs > scanned * (scanned - 1) // 2
+                or clusters > min(scanned // 2, pairs) or bool(pairs) != bool(clusters)):
+            raise ValueError("inconsistent scan counts")
+        if not isinstance(report["method"], str) or not report["method"].strip():
+            raise ValueError("missing detector")
+        if type(report["threshold"]) not in (int, float) or not 0 < report["threshold"] <= 1:
+            raise ValueError("invalid detector threshold")
+        if not re.fullmatch(r"[0-9a-f]{64}", report["source_signature"]):
+            raise ValueError("invalid source signature")
+    except FileNotFoundError:
+        info["dedupe_note"] = "dedupe report unavailable"
+        return info
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        info.update(dedupe_status="invalid", dedupe_note=f"dedupe report unreadable: {exc}")
+        return info
+
+    info["dedupe_report"] = {key: report[key] for key in (
+        "generated", "method", "threshold", "scanned_page_count", "candidate_count", "cluster_count"
+    )}
+    hashes = {
+        n["path"]: n.get("content_hash") for n in nodes
+        if re.fullmatch(r"(?:concepts|entities)/[^/]+\.md", n.get("path", ""))
+    }
+    signature = hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+    if signature != report["source_signature"] or len(hashes) != report["scanned_page_count"]:
+        info.update(dedupe_status="stale", dedupe_note="audited pages differ from the loaded graph")
+    elif age_days > DEDUPE_MAX_AGE_DAYS:
+        info.update(dedupe_status="stale", dedupe_note=f"dedupe report is {age_days} days old")
+    else:
+        info.update(dedupe_status="current", dedupe_candidate_count=report["candidate_count"])
+    return info
+
+
 @app.get("/graph/health")
 def graph_health() -> dict[str, Any]:
     """Data-quality snapshot of the loaded graph (R19).
@@ -634,24 +689,6 @@ def graph_health() -> dict[str, Any]:
     nodes = state.payload.get("nodes", [])
     orphan_count = sum(1 for n in nodes if int(n.get("degree", 0)) == 0)
     broken_link_count = state.payload.get("broken_link_count")
-
-    dedupe_count = None
-    dedupe_note = None
-    dedupe_path = WIKI_PATH.parent / "reports" / "dedupe-candidates-latest.json"
-    try:
-        data = json.loads(dedupe_path.read_text())
-        if isinstance(data, list):
-            dedupe_count = len(data)
-        elif isinstance(data, dict) and type(data.get("candidate_count")) is int and data["candidate_count"] >= 0:
-            dedupe_count = data["candidate_count"]
-        elif isinstance(data, dict) and isinstance(data.get("candidates"), list):
-            dedupe_count = len(data["candidates"])
-        else:
-            dedupe_note = "dedupe report contains no valid candidate count"
-    except FileNotFoundError:
-        dedupe_note = "dedupe report unavailable"
-    except (OSError, ValueError) as exc:
-        dedupe_note = f"dedupe report unreadable: {exc}"
 
     qs = [float(n.get("quality_score", 0.0)) for n in nodes if "quality_score" in n]
     avg_quality = round(sum(qs) / len(qs), 4) if qs else 0.0
@@ -689,8 +726,7 @@ def graph_health() -> dict[str, Any]:
         "orphan_count": orphan_count,
         "broken_link_count": broken_link_count,
         "broken_link_note": "unresolved targets per page before graph construction" if broken_link_count is not None else "measurement unavailable",
-        "dedupe_candidate_count": dedupe_count,
-        "dedupe_note": dedupe_note,
+        **_dedupe_health(nodes),
         "avg_quality_score": avg_quality,
         "tier_distribution": tier_distribution,
         "hot_age_p50_days": round(_percentile(hot_ages_days, 50), 2),

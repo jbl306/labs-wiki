@@ -21,6 +21,8 @@ related:
   - "[[Heuristic Prop-Line Selection vs Direct Sportsbook Validation]]"
 tags: [copilot-session, checkpoint, nba-ml-engine, sportsbook-data, prop-lines, fanduel, draftkings, browser-validation]
 tier: hot
+checkpoint_class: durable-architecture
+retention_mode: retain
 knowledge_state: ingested
 ingest_method: copilot-cli-gpt-5.4
 quality_score: 85

@@ -1,0 +1,9 @@
+{
+  "generated": "2026-11-29",
+  "method": "rapidfuzz token_set_ratio",
+  "threshold": 0.85,
+  "scanned_page_count": 677,
+  "candidate_count": 148,
+  "cluster_count": 57,
+  "source_signature": "a9c5af3d51d1643767b6e8682d4fd7e1daf1ea1c7cf70fc19ffca89f2f7fb2bb"
+}

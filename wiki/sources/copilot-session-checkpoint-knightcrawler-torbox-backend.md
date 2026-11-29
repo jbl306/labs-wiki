@@ -15,6 +15,8 @@ related:
   - "[[KnightCrawler Addon Customization vs Operational Reliability]]"
 tags: [copilot-session, checkpoint, homelab, knightcrawler, torbox, stremio, runtime-patching, automation, reliability]
 tier: hot
+checkpoint_class: durable-debugging
+retention_mode: retain
 knowledge_state: ingested
 ingest_method: copilot-cli-gpt-5.4
 quality_score: 76

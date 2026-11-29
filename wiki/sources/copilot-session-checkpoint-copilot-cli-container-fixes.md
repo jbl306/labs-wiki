@@ -16,7 +16,7 @@ related:
   - "[[scripts/auto_ingest.py]]"
   - "[[Homelab]]"
 tags: [copilot-session, checkpoint, durable-knowledge, labs-wiki, auto-ingest, copilot-cli, docker, homelab]
-tier: hot
+tier: archive
 knowledge_state: ingested
 ingest_method: copilot-cli-gpt-5.4
 quality_score: 65

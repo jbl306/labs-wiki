@@ -16,6 +16,8 @@ related:
   - "[[Real-Debrid InstantAvailability API and Playback Issues]]"
 tags: [copilot-session, checkpoint, debrid-downloader-web, comet, torbox, homelab, media-ingest]
 tier: hot
+checkpoint_class: durable-architecture
+retention_mode: retain
 knowledge_state: ingested
 ingest_method: copilot-cli-gpt-5.4
 quality_score: 77

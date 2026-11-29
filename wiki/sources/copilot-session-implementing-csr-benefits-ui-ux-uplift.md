@@ -16,7 +16,7 @@ related:
   - "[[Tailwind CSS 4]]"
   - "[[React Dashboard Redesign with TypeScript and Tailwind CSS]]"
 tags: [copilot-session, checkpoint, chase-sapphire-benefits, nextjs, ui-ux, dashboard, tailwindcss, prisma]
-tier: hot
+tier: archive
 checkpoint_class: project-progress
 retention_mode: compress
 knowledge_state: ingested

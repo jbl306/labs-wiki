@@ -3,7 +3,8 @@
 
 Embeds every wiki/concepts/ and wiki/entities/ page (title + first 500 chars
 of body), greedily clusters at cosine ≥ 0.85, and writes a Markdown report
-to reports/dedupe-candidates-<YYYY-MM-DD>.md. Read-only — does NOT auto-merge.
+to reports/dedupe-candidates-<YYYY-MM-DD>.md. Publishes the scan summary
+under wiki/graph/ for the graph health endpoint. Never merges pages.
 
 Falls back to rapidfuzz token_set_ratio when sentence-transformers is not
 available. The fallback is documented in the report header.
@@ -12,9 +13,12 @@ available. The fallback is documented in the report header.
 from __future__ import annotations
 
 import argparse
-import re
-from datetime import date
+import hashlib
+import json
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
+from stat import S_IMODE
 
 # --- Optional deps -----------------------------------------------------------
 
@@ -42,8 +46,7 @@ MODEL_NAME = "all-MiniLM-L6-v2"
 
 # --- Frontmatter (minimal, mirror auto_ingest.parse_frontmatter shape) -------
 
-def parse_frontmatter(path: Path) -> tuple[dict, str]:
-    text = path.read_text(errors="ignore")
+def parse_frontmatter(text: str) -> tuple[dict, str]:
     if not text.startswith("---"):
         return {}, text
     parts = text.split("---", 2)
@@ -68,12 +71,14 @@ def load_pages(wiki_dir: Path) -> list[dict]:
         if not d.exists():
             continue
         for p in sorted(d.glob("*.md")):
-            if p.name in ("index.md", "log.md", ".gitkeep"):
+            if p.name in ("index.md", "hot.md", "log.md"):
                 continue
-            fm, body = parse_frontmatter(p)
+            raw = p.read_bytes()
+            fm, body = parse_frontmatter(raw.decode("utf-8"))
             title = fm.get("title") or p.stem.replace("-", " ").title()
             pages.append({
                 "path": p,
+                "content_hash": hashlib.sha256(raw).hexdigest(),
                 "rel": str(p.relative_to(wiki_dir.parent)),
                 "category": sub,
                 "title": title,
@@ -165,14 +170,14 @@ def render_report(
     clusters: list[set[int]],
     hits: list[tuple[int, int, float]],
     method: str,
+    today: str,
 ) -> str:
     lines: list[str] = []
-    today = date.today().isoformat()
     lines.append("---")
     lines.append('title: "Dedupe Candidates Audit"')
     lines.append("type: report")
     lines.append(f"generated: {today}")
-    lines.append("scope: \"wiki/concepts/ + wiki/entities/ semantic clustering\"")
+    lines.append("scope: \"top-level concept and entity pages\"")
     lines.append("threshold: 0.85")
     lines.append(f"method: {method}")
     lines.append("---")
@@ -181,17 +186,15 @@ def render_report(
     lines.append("")
     lines.append(
         f"Scanned **{len(pages)}** pages (concepts + entities). "
-        f"Embedding method: **{method}**. Cosine threshold: **{THRESHOLD}** "
-        f"(rapidfuzz uses scaled token_set_ratio when sentence-transformers "
-        f"is unavailable)."
+        f"Detector: **{method}**. Minimum pair score: **{THRESHOLD}**."
     )
     lines.append("")
     lines.append(
-        f"Found **{len(clusters)}** merge cluster(s) covering "
+        f"Found **{len(hits)}** candidate pairs in **{len(clusters)}** clusters covering "
         f"**{sum(len(c) for c in clusters)}** pages."
     )
     lines.append("")
-    lines.append("> This is a **read-only audit**. No pages were modified.")
+    lines.append("Clusters connect pages through matching pairs. Review the scored pairs individually before merging.")
     lines.append("")
 
     if not clusters:
@@ -228,30 +231,23 @@ def render_report(
                 if s is None:
                     continue
                 lines.append(
-                    f"| `{pages[i]['slug']}` | `{pages[j]['slug']}` | {s:.3f} |"
+                    f"| `{pages[i]['rel']}` | `{pages[j]['rel']}` | {s:.3f} |"
                 )
         lines.append("")
         lines.append(
-            f"**Recommended winner:** `{winner['rel']}` "
+            f"**Suggested canonical page if the cluster is confirmed:** `{winner['rel']}` "
             f"(oldest last_verified, then shortest slug)."
         )
         lines.append("")
-        losers = [p for p in cluster_pages if p is not winner]
-        loser_titles = ", ".join(f'"{l["title"]}"' for l in losers)
-        lines.append(
-            f"**Suggested action:** merge content of {loser_titles} into "
-            f"`{winner['rel']}` (preserve sources + wikilinks), then redirect "
-            f"or delete the loser slugs after the merge is verified."
-        )
-        lines.append("")
-
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines).rstrip() + "\n"
 
 
 # --- CLI ---------------------------------------------------------------------
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Dedupe candidate audit (read-only).")
+    parser.add_argument("--method", choices=("auto", "rapidfuzz"), default="auto",
+                        help="Use the available embedding model or explicitly scan titles with RapidFuzz.")
     parser.add_argument("--wiki-dir", default=".", help="Repo root (contains wiki/).")
     parser.add_argument(
         "--out",
@@ -268,16 +264,15 @@ def main() -> None:
     pages = load_pages(wiki_dir)
     print(f"Loaded {len(pages)} pages from concepts/ + entities/")
 
-    matrix = embed_all(pages)
-    method = "sentence-transformers (all-MiniLM-L6-v2)" if matrix is not None else (
-        "rapidfuzz token_set_ratio (fallback)" if _FUZZ_AVAILABLE else "none"
-    )
-    print(f"Method: {method}")
+    if not pages:
+        raise SystemExit("No concept or entity pages found; audit unavailable.")
 
+    matrix = embed_all(pages) if args.method == "auto" else None
     if matrix is None and not _FUZZ_AVAILABLE:
-        raise SystemExit(
-            "Neither sentence-transformers nor rapidfuzz is installed; cannot run."
-        )
+        raise SystemExit("The selected detector requires RapidFuzz; audit unavailable.")
+    method = (f"sentence-transformers ({MODEL_NAME})" if matrix is not None
+              else "rapidfuzz token_set_ratio")
+    print(f"Method: {method}")
 
     hits = pairwise_similarity(pages, matrix)
     print(f"Pairwise hits ≥ {THRESHOLD}: {len(hits)}")
@@ -285,11 +280,33 @@ def main() -> None:
     clusters = greedy_cluster(len(pages), hits)
     print(f"Clusters: {len(clusters)}")
 
-    today = date.today().isoformat()
+    today = datetime.now(timezone.utc).date().isoformat()
     out_path = Path(args.out) if args.out else root / "reports" / f"dedupe-candidates-{today}.md"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(render_report(pages, clusters, hits, method))
-    print(f"Wrote {out_path.relative_to(root)}")
+    hashes = {p["path"].relative_to(wiki_dir).as_posix(): p["content_hash"] for p in pages}
+    summary = {
+        "generated": today,
+        "method": method,
+        "threshold": THRESHOLD,
+        "scanned_page_count": len(pages),
+        "candidate_count": len(hits),
+        "cluster_count": len(clusters),
+        "source_signature": hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest(),
+    }
+    summary_path = wiki_dir / "graph" / "dedupe-candidates-latest.json"
+    if out_path.resolve() == summary_path.resolve():
+        raise SystemExit("Markdown report and graph summary require distinct output paths.")
+    for path, content in (
+        (out_path, render_report(pages, clusters, hits, method, today)),
+        (summary_path, json.dumps(summary, indent=2) + "\n"),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            candidate = Path(tmp) / path.name
+            candidate.write_text(content, encoding="utf-8")
+            if path.exists():
+                candidate.chmod(S_IMODE(path.stat().st_mode))
+            candidate.replace(path)
+        print(f"Wrote {path}")
 
 
 if __name__ == "__main__":

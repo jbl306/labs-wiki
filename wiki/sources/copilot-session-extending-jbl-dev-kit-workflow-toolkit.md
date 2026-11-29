@@ -8,6 +8,8 @@ sources:
   - raw/2026-05-30-copilot-session-extending-jbl-dev-kit-workflow-toolkit-c56bdb5a.md
 tags: [copilot-session, jbl-dev-kit, workflow-toolkit, runtime-agnostic, agent-orchestration, token-optimization, durable-workflow]
 tier: hot
+checkpoint_class: durable-workflow
+retention_mode: retain
 knowledge_state: ingested
 ingest_method: copilot-cli-gpt-5.4
 quality_score: 78

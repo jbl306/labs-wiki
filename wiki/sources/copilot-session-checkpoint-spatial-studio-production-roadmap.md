@@ -16,7 +16,7 @@ related:
   - "[[Copilot CLI]]"
   - "[[MemPalace]]"
 tags: [copilot-session, checkpoint, durable-knowledge, spatial-design-studio, homelab, roadmap, ai-planning, self-hosting]
-tier: hot
+tier: archive
 checkpoint_class: project-progress
 retention_mode: compress
 knowledge_state: ingested

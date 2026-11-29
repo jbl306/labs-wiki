@@ -19,7 +19,7 @@ related:
   - "[[Copilot Session Checkpoint: Canonical Props Implementation]]"
   - "[[Trustworthy Prop Analytics Requires Three Contracts]]"
 tags: [copilot-session, checkpoint, nba-ml-engine, sprint-planning, prop-accuracy, dashboard, data-contracts]
-tier: hot
+tier: archive
 checkpoint_class: project-progress
 retention_mode: compress
 knowledge_state: ingested

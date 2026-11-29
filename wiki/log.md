@@ -4963,3 +4963,9 @@ LLM-maintained persistent wikis (compile-once, file-back, lateral linking).
 
 - Rebuilt the page catalog, graph and checkpoint tracker with recursive page discovery and shared link resolution.
 - Historical verification dates and source captures were preserved. The provenance check reports the missing April 17 watcher validation capture.
+
+## 2026-11-29 — Checkpoint and source maintenance
+
+- Archived ten historical project-progress checkpoints and classified six retained checkpoints using their cited captures.
+- Reviewed nine pages against available sources, corrected relationships and moved the April watcher validation summary to the provenance quarantine because its original capture is missing.
+- Removed the empty raw graph test fixture and refreshed the catalog, graph, tracker, and duplicate-candidate audit.

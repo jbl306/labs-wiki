@@ -22,7 +22,7 @@ related:
   - "[[Homelab]]"
   - "[[MemPalace]]"
 tags: [copilot-session, checkpoint, nba-ml-engine, dashboard, model-calibration, artifact-registry, homelab, durable-knowledge]
-tier: hot
+tier: archive
 checkpoint_class: project-progress
 retention_mode: compress
 knowledge_state: ingested

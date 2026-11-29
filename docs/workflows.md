@@ -225,6 +225,24 @@ The tracker is auto-generated on every build. It:
 
 It does **not** rewrite any wiki page, tier, or frontmatter field. Use it to evaluate whether the graph and heuristic layers agree before making any policy change.
 
+### Concept and entity dedupe audit
+
+Run the detector against each corpus that serves graph health. The title-based
+scan uses the RapidFuzz dependency included in the auto-ingest environment.
+
+```bash
+python3 scripts/dedupe_concepts.py --wiki-dir . --method rapidfuzz
+```
+
+The dated Markdown file under `reports/` lists scored pairs at or above 0.85.
+Connected pairs form review clusters. The audit also writes
+`wiki/graph/dedupe-candidates-latest.json` inside the graph API's wiki mount.
+`GET /graph/health` reports the number of matching pairs, the detector, the UTC
+scan date, and the number of pages scanned. It marks the report stale when the
+audited top-level concept or entity files differ from the loaded graph or the
+scan is over 30 days old. A stale, missing, or invalid report returns a null
+current count. Rerun the detector against the mounted corpus to refresh it.
+
 ---
 
 ## Workflow Quick Reference

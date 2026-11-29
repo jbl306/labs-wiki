@@ -8,6 +8,8 @@ sources:
   - raw/2026-05-31-copilot-session-optimizing-dev-kit-instructions-3fbfec36.md
 tags: [copilot-session, jbl-dev-kit, instruction-optimization, self-learning, evaluation, progressive-disclosure, durable-workflow]
 tier: hot
+checkpoint_class: durable-workflow
+retention_mode: retain
 knowledge_state: ingested
 ingest_method: copilot-cli-gpt-5.4
 quality_score: 74

@@ -1,11 +1,13 @@
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from contextlib import ExitStack
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -168,12 +170,43 @@ class GraphApiRebuildTests(unittest.TestCase):
             self.assertEqual(health["tier_distribution"]["archive"], 1)
             self.assertEqual(health["broken_link_count"], 1)
             self.assertIsNone(health["dedupe_candidate_count"])
-            report = self.wiki.parent / "reports" / "dedupe-candidates-latest.json"
-            report.parent.mkdir(exist_ok=True)
-            report.write_text("{}")
-            self.assertIsNone(client.get("/graph/health").json()["dedupe_candidate_count"])
-            report.write_text("[]")
-            self.assertEqual(client.get("/graph/health").json()["dedupe_candidate_count"], 0)
+            self.assertEqual(health["dedupe_status"], "unavailable")
+
+    @unittest.skipUnless(importlib.util.find_spec("rapidfuzz"), "dedupe detector is not installed")
+    def test_dedupe_cli_report_freshness(self):
+        path = self.wiki / "graph" / "dedupe-candidates-latest.json"
+
+        def scan():
+            subprocess.run([sys.executable, str(ROOT / "scripts" / "dedupe_concepts.py"),
+                            "--wiki-dir", str(self.wiki.parent), "--method", "rapidfuzz"], check=True, capture_output=True)
+
+        scan()
+        with self.client() as client:
+            def health():
+                return client.get("/graph/health").json()
+
+            self.assertEqual(health()["dedupe_candidate_count"], 0)
+            self.add_page("alpha-copy", "Alpha", "Read [[Missing]].")
+            self.publish()
+            self.wait_for(client, lambda stats: stats["node_count"] == 2)
+            self.assertEqual(health()["dedupe_status"], "stale")
+            self.assertIsNone(health()["dedupe_candidate_count"])
+            scan()
+            current = health()
+            self.assertEqual(current["dedupe_status"], "current")
+            self.assertEqual(current["dedupe_candidate_count"], 1)
+            self.assertEqual(current["dedupe_report"]["scanned_page_count"], 2)
+            self.assertEqual(current["dedupe_report"]["cluster_count"], 1)
+            report = json.loads(path.read_text())
+            markdown = self.wiki.parent / "reports" / f"dedupe-candidates-{report['generated']}.md"
+            self.assertIn("| `wiki/concepts/alpha-copy.md` | `wiki/concepts/alpha.md` | 1.000 |", markdown.read_text())
+            report["generated"] = (datetime.now(timezone.utc).date() - timedelta(days=31)).isoformat()
+            path.write_text(json.dumps(report))
+            self.assertEqual(health()["dedupe_status"], "stale")
+            self.assertIsNone(health()["dedupe_candidate_count"])
+            path.write_text("[]")
+            self.assertEqual(health()["dedupe_status"], "invalid")
+            self.assertIsNone(health()["dedupe_candidate_count"])
 
 
 if __name__ == "__main__":

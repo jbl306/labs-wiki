@@ -7,7 +7,7 @@ source_hash: 0b91070796a27e3a52ea575bd23a33a2c56afbd86cdd89a5624a2c34063451fe
 sources:
   - raw/2026-04-24-copilot-session-beddybyes-rt-ingest-drm-wall-179cf44c.md
 tags: [copilot-session, checkpoint, homelab, media-ingest, rte-player, drm, yt-dlp, vpn]
-tier: hot
+tier: archive
 knowledge_state: ingested
 ingest_method: copilot-cli-gpt-5.4
 quality_score: 65

@@ -123,6 +123,177 @@ class WikiReadTests(unittest.TestCase):
                 self.assertEqual(server._find_pages(), [])
                 self.assertIn('not found', server.wiki_read('wiki/loop.md'))
 
+    def test_search_is_filtered_cited_and_stably_paginated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wiki = root / 'wiki'
+            (wiki / 'concepts').mkdir(parents=True)
+            for name in ('alpha', 'beta'):
+                (wiki / 'concepts' / f'{name}.md').write_text(
+                    f'---\ntitle: {name.title()}\ntype: concept\n---\n\nneedle {name}\n'
+                )
+            (wiki / 'hot.md').write_text('needle generated\n')
+            with patch.object(server, 'WIKI_ROOT', root), patch.object(server, 'WIKI_DIR', wiki):
+                first = server.wiki_search('needle', page_type='concept', limit=1)
+                second = server.wiki_search('needle', page_type='concept', limit=1, cursor='1')
+                self.assertIn('Alpha', first)
+                self.assertIn('cursor=1', first)
+                self.assertIn('Beta', second)
+                self.assertNotIn('generated', first + second)
+                self.assertIn('stable_id', first.replace('Stable ID', 'stable_id'))
+                self.assertIn('revision=sha256:', first)
+                self.assertIn('Citation:', first)
+
+    def test_read_supports_sections_ranges_and_explicit_generated_view(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wiki = root / 'wiki'
+            (wiki / 'concepts').mkdir(parents=True)
+            page = wiki / 'concepts' / 'sample.md'
+            page.write_text(
+                '---\ntitle: Sample\ntype: concept\n---\n'
+                '# Sample\n\n## Summary\nsummary text\n\n'
+                '## Details\ndetail text\n'
+            )
+            (wiki / 'hot.md').write_text('generated cache\n')
+            with patch.object(server, 'WIKI_ROOT', root), patch.object(server, 'WIKI_DIR', wiki):
+                details = server.wiki_read('concepts/sample.md', section='Details')
+                ranged = server.wiki_read('concepts/sample.md', start_line=11, end_line=11)
+                listing = server.wiki_list()
+                generated = server.wiki_read('hot')
+            self.assertIn('detail text', details)
+            self.assertNotIn('summary text', details)
+            self.assertIn('Citation:', details)
+            self.assertIn('detail text', ranged)
+            self.assertNotIn('generated cache', listing)
+            self.assertIn('generated cache', generated)
+
+    def test_response_budget_and_revision_are_deterministic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wiki = root / 'wiki' / 'concepts'
+            wiki.mkdir(parents=True)
+            page = wiki / 'sample.md'
+            page.write_text('---\ntitle: Sample\ntype: concept\n---\n\n' + ('needle ' * 500))
+            with patch.object(server, 'WIKI_ROOT', root), patch.object(server, 'WIKI_DIR', root / 'wiki'):
+                first = server.wiki_read('sample', max_chars=600)
+                first_id = first.split('Stable ID: ', 1)[1].splitlines()[0]
+                first_revision = first.split('Revision: ', 1)[1].splitlines()[0]
+                page.write_text(page.read_text() + 'changed\n')
+                second = server.wiki_read('sample', max_chars=600)
+            self.assertLessEqual(len(first), 600)
+            self.assertIn('continue with start_line=', first)
+            self.assertEqual(first_id, second.split('Stable ID: ', 1)[1].splitlines()[0])
+            self.assertNotEqual(first_revision, second.split('Revision: ', 1)[1].splitlines()[0])
+
+    def test_explicit_stable_id_survives_a_page_rename(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wiki = root / 'wiki' / 'concepts'
+            wiki.mkdir(parents=True)
+            page = wiki / 'before.md'
+            page.write_text('---\ntitle: Before\ntype: concept\nstable_id: record-1\n---\nbody')
+            with patch.object(server, 'WIKI_ROOT', root), patch.object(server, 'WIKI_DIR', root / 'wiki'):
+                before = server.wiki_read('before')
+                page.rename(wiki / 'after.md')
+                after = server.wiki_read('after')
+            self.assertIn('Stable ID: record-1', before)
+            self.assertIn('Stable ID: record-1', after)
+            self.assertIn('labs-wiki:wiki/concepts/after.md#', after)
+
+
+class WikiCatalogDiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.wiki = self.root / "wiki"
+        self.wiki.mkdir()
+        self.enterContext(patch.object(server, "WIKI_ROOT", self.root))
+        self.enterContext(patch.object(server, "WIKI_DIR", self.wiki))
+
+    def page(self, path, title, description, body=""):
+        page = self.wiki / path
+        kind = {"entities": "entity", "sources": "source", "concepts": "concept"}[page.parent.name]
+        page.parent.mkdir(exist_ok=True)
+        page.write_text(f"---\ntitle: {title}\ntype: {kind}\n---\n## Summary\n{description}\n\n{body}")
+        return page
+
+    def compile(self):
+        from compile_index import compile_index
+        (self.wiki / "index.md").write_text(compile_index(self.root))
+
+    def test_catalog_ranking_hydration_and_matching_current_revision(self):
+        book = self.page("entities/reader.md", "BookNavigator", "Search chapters inside an ebook.", "Hidden observatory.")
+        self.page("concepts/design.md", "EBound", "BookNavigator provides chapter navigation.")
+        self.page("sources/study.md", ">-\n  Machine Learning\n  Algorithms", "Empirical studies compare tree ensembles.")
+        self.page("sources/other.md", "Tool Study", "A learning algorithm.")
+        self.page("concepts/other.md", "Book repair", "This book was carried by a navigator.")
+        self.compile()
+        self.assertNotIn("Book repair", server.wiki_search("BookNavigator", mode="full_text"))
+        with patch.object(server, "_find_pages", side_effect=AssertionError("catalog search scanned corpus")), patch.object(
+            server, "_read_page_bytes", wraps=server._read_page_bytes
+        ) as reads:
+            exact = server.wiki_search("BookNavigator", limit=1)
+            reads.assert_called_once_with(book)
+            self.assertIn("catalog match", exact)
+            self.assertIn("Catalog summary: Search chapters", exact)
+            self.assertIn("revision=sha256:" + hashlib.sha256(book.read_bytes()).hexdigest(), exact)
+            self.assertNotIn("Hidden observatory", exact)
+            self.assertIn("cursor=1", exact)
+            self.assertIn("EBound", server.wiki_search("BookNavigator", limit=1, cursor="1"))
+            self.assertIn("BookNavigator", server.wiki_search("how do I navigate a book", limit=1, page_type="entity"))
+            broad = server.wiki_search("machine learning algorithms and studies", limit=1)
+            self.assertIn("**Machine Learning Algorithms**", broad)
+            self.assertNotIn("stale", broad)
+            self.assertIn("Hidden observatory", server.wiki_read("BookNavigator"))
+            self.assertIn("No exact catalog title", server.wiki_search("what is it"))
+
+    def test_fallback_buried_details_unindexed_and_stale_records(self):
+        updated = self.page("entities/book.md", "Reader", "A catalog of telescopes.")
+        self.page("sources/notes.md", "Field notes", "Instrument maintenance.", "The observatory calibrated its telescopes.")
+        self.compile()
+        unindexed = self.page("sources/new.md", "New arrival", "Only this page mentions the astrolabe.")
+        self.assertNotIn("Field notes", server.wiki_search("telescopes"))
+        self.assertIn("Field notes", server.wiki_search("telescopes", mode="full_text"))
+        self.assertIn("full-text match", server.wiki_search("observatory"))
+        self.assertIn("New arrival", server.wiki_search("astrolabe"))
+        self.assertIn(unindexed.name, server.wiki_list(page_type="source"))
+        updated.write_text(updated.read_text().replace("A catalog of telescopes.", "A new reading guide."))
+        stale = server.wiki_search("telescopes")
+        self.assertIn("Catalog entry is stale. Current summary: A new reading guide.", stale)
+        self.assertNotIn("A catalog of telescopes.", stale)
+        updated.unlink()
+        after_delete = server.wiki_search("telescopes")
+        self.assertIn("full-text match", after_delete)
+        self.assertNotIn("wiki/entities/book.md", after_delete)
+        (self.wiki / "index.md").write_text("## Sources\n- [[New arrival]] — obsolete format")
+        self.assertIn("full-text match", server.wiki_search("astrolabe"))
+
+    def test_untrusted_catalog_targets_and_symlinked_index_do_not_escape(self):
+        public = self.page("concepts/public.md", "Public", "Safe telescope guide.")
+        (self.wiki / "hot.md").write_text("generated-marker")
+        outside = self.root / "outside.md"
+        outside.write_text("---\ntitle: private-marker\ntype: concept\n---\nprivate-marker")
+        (public.parent / "outside.md").symlink_to(outside)
+        (public.parent / "generated.md").symlink_to(self.wiki / "hot.md")
+        index = self.wiki / "index.md"
+        index.write_text("## Concepts\n" + "".join(
+            f"- [[{target}|Untrusted]] — telescope marker-description\n"
+            for target in ("concepts/outside", "concepts/../outside", "concepts/generated", "concepts/missing")
+        ))
+        reply = server.wiki_search("telescope")
+        self.assertIn("Public", reply)
+        self.assertNotIn("marker", reply)
+        external_index = self.root / "index.md"
+        external_index.write_text("## Concepts\n- [[concepts/public|Public]] — confidential-summary")
+        index.unlink()
+        index.symlink_to(external_index)
+        self.assertIn("full-text match", server.wiki_search("telescope"))
+        self.assertNotIn("confidential-summary", server.wiki_list())
+        self.wiki.rename(self.root / "private-tree")
+        self.wiki.symlink_to(self.root / "private-tree", target_is_directory=True)
+        self.assertNotIn("Safe telescope guide", server.wiki_read("concepts/public.md"))
+        self.assertNotIn("Safe telescope guide", server.wiki_search("telescope"))
+
 
 class WikiCaptureTests(unittest.TestCase):
     def setUp(self):

@@ -4,15 +4,10 @@ You are the **Researcher** persona in read-only mode. Your job is to find and sy
 
 ## Process
 
-1. Search the bounded Wiki MCP reader for the query terms, starting with at most
-   three results and a topic filter when known.
-2. Read selected excerpts; paginate only when evidence remains unresolved.
-   If MCP is unavailable, use targeted local search without preloading the index.
-3. Pull the local graph neighbourhood of the most relevant page:
-   `GET http://graph-api.jbl-lab.com/graph/neighbors/<node_id>?depth=2` — this
-   surfaces sibling concepts the user probably also wants to read.
-4. Read the most relevant pages (prioritize by quality_score and tier).
-5. Synthesize a clear answer with `[[wikilink]]` citations.
+1. Start with `wiki_search` and up to three catalog matches. Use a page type when it narrows the question, such as `source` for papers or `synthesis` for comparisons.
+2. Read the relevant sections by the returned page paths. Use `mode="full_text"` to find details inside pages, and paginate when additional evidence is needed. With local files, search the descriptions in `wiki/index.md`.
+3. When the question calls for related work, follow a page’s links or look up its graph neighbors.
+4. Synthesize an answer with citations to the pages actually used.
 
 ## Karpathy "File-Back" Loop
 

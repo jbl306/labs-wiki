@@ -148,7 +148,7 @@ See [capture-sources.md](capture-sources.md) for setup instructions per channel.
 ## Local Reads, Graph Cache, and Audits
 
 The local MCP page tools admit Markdown files only when their resolved paths stay
-inside `wiki/`, excluding external symlinks. `wiki_read` tries direct paths and
+inside `wiki/`, excluding external symlinks. Discovery ranks the page titles and descriptions in the generated `wiki/index.md`. Search results carry a page path and a citation to its current revision. Full-text search is available for evidence outside the catalog descriptions. `wiki_read` tries direct paths and
 slugs first. If those miss, one corpus pass checks exact titles and collects
 partial filename suggestions.
 

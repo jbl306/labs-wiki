@@ -4969,3 +4969,7 @@ LLM-maintained persistent wikis (compile-once, file-back, lateral linking).
 - Archived ten historical project-progress checkpoints and classified six retained checkpoints using their cited captures.
 - Reviewed nine pages against available sources, corrected relationships and moved the April watcher validation summary to the provenance quarantine because its original capture is missing.
 - Removed the empty raw graph test fixture and refreshed the catalog, graph, tracker, and duplicate-candidate audit.
+
+## 2026-11-29 — Wiki catalog discovery
+
+- Rebuilt the catalog with path-qualified page links and descriptions drawn from the pages. Codex can rank the catalog, read a matching section, and search full page text for details.

@@ -1,3 +1,4 @@
 mcp[cli]>=1.12.0
 # R16 — graph MCP tools call out to wiki-graph-api over HTTP.
 httpx>=0.27.0
+PyYAML>=6.0.0,<7

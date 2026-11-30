@@ -247,8 +247,8 @@ file, such as verifying improved extraction or image ranking after a follow-up p
 
 ### Query Workflow
 
-1. Search with the Wiki MCP tool `wiki_search` or consult `wiki/index.md`
-2. Read the relevant pages with `wiki_read` or open them in the checkout
+1. Use `wiki_search` to rank catalog entries. Start with a small result limit and filter by `page_type` when known. For a detail inside a page, use `mode="full_text"`.
+2. Pass a returned page path to `wiki_read` and select the section or lines needed. For local discovery, search `wiki/index.md` for relevant descriptions.
 3. Synthesize answer from page content
 4. Cite sources using `[[wikilinks]]`
 5. If information is insufficient, say so — don't hallucinate
@@ -298,17 +298,17 @@ Auto-generated catalog of all wiki pages. Format:
 # Wiki Index
 
 ## Concepts
-- [[Positional Encoding]] — How transformers encode sequence position (T1, score: 85)
-- [[Attention Mechanisms]] — Multi-head attention deep-dive (T1, score: 90)
+- [[concepts/positional-encoding|Positional Encoding]] — How transformers encode sequence position (T:established, score: 85)
+- [[concepts/attention-mechanisms|Attention Mechanisms]] — Multi-head attention deep-dive (T:established, score: 90)
 
 ## Entities
-- [[PyTorch]] — Deep learning framework by Meta (T1, score: 78)
+- [[entities/pytorch|PyTorch]] — Deep learning framework by Meta (T:established, score: 78)
 
 ## Sources
-- [[RoPE Paper Summary]] — Summary of arxiv:2104.09864 (source, score: 72)
+- [[sources/rope-paper|RoPE Paper Summary]] — Summary of arxiv:2104.09864 (T:hot, score: 72)
 
 ## Synthesis
-- [[Attention vs SSM]] — Comparing attention and state-space models (synthesis, score: 88)
+- [[synthesis/attention-vs-ssm|Attention vs SSM]] — Comparing attention and state-space models (T:established, score: 88)
 ```
 
 **Rules:**

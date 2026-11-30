@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+from compile_index import iter_catalog_rows
 from wiki_links import WikilinkLookup, build_wikilink_lookup, related_wikilinks, wiki_markdown_pages, wikilink_targets
 from wiki_schema import parse_page_text, validate_sources
 
@@ -185,11 +186,11 @@ def lint_wiki(
     warnings: list[str] = []
     scores: dict[str, int] = {}
 
-    if not wiki_path.exists():
-        errors.append("wiki/ directory does not exist")
+    if not wiki_path.exists() or wiki_path.is_symlink():
+        errors.append("wiki/ must be a local directory")
         return errors, warnings, scores
 
-    pages = [page for page in wiki_markdown_pages(wiki_path) if page.name != "hot-snapshot.md"]
+    pages = [page for page in wiki_markdown_pages(wiki_path) if not page.is_symlink() and page.name != "hot-snapshot.md"]
 
     if not pages:
         return errors, warnings, scores
@@ -198,9 +199,11 @@ def lint_wiki(
     inbound_counter = build_inbound_counter(pages, wiki_path, lookup)
 
     index_path = wiki_path / "index.md"
-    index_content = index_path.read_text() if index_path.exists() else ""
+    index_content = index_path.read_text() if index_path.is_file() and not index_path.is_symlink() else ""
 
-    indexed = set(re.findall(r"^- \[\[([^\]\n]+)\]\]", index_content, re.MULTILINE))
+    indexed_paths = {row.path for row in iter_catalog_rows(index_content.splitlines())}
+    legacy_targets = set(re.findall(r"^- \[\[([^\]\n]+)\]\]", index_content, re.MULTILINE))
+    legacy_pages: dict[str, list[Path]] = {}
     now = datetime.now(timezone.utc)
 
     for page in pages:
@@ -235,7 +238,9 @@ def lint_wiki(
                 errors.append(f"{rel}: broken wikilink [[{link}]]")
 
         title = fm.get("title", "")
-        if title and title not in indexed and str(rel) not in indexed:
+        if title in legacy_targets:
+            legacy_pages.setdefault(title, []).append(rel)
+        elif page.relative_to(wiki_path).as_posix() not in indexed_paths and str(rel) not in legacy_targets:
             warnings.append(f"{rel}: orphan page (not found in index.md)")
 
         # Staleness warning (separate from score signal)
@@ -265,6 +270,12 @@ def lint_wiki(
 
         if write_scores:
             _write_score_to_frontmatter(page, fm_text, body, score)
+
+    for matches in legacy_pages.values():
+        if len(matches) > 1:
+            for rel in matches:
+                if rel.relative_to("wiki").as_posix() not in indexed_paths and str(rel) not in legacy_targets:
+                    warnings.append(f"{rel}: orphan page (ambiguous title in index.md)")
 
     return errors, warnings, scores
 
@@ -319,11 +330,11 @@ def find_contradictions(wiki_dir: str = ".") -> list[tuple[str, int, str]]:
     root = Path(wiki_dir)
     wiki_path = root / "wiki"
     results: list[tuple[str, int, str]] = []
-    if not wiki_path.exists():
+    if not wiki_path.exists() or wiki_path.is_symlink():
         return results
 
     for page in wiki_path.rglob("*.md"):
-        if page.name in {"hot.md"}:
+        if page.is_symlink() or page.name in {"hot.md"}:
             continue
         try:
             text = page.read_text(errors="ignore")

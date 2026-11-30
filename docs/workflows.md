@@ -56,7 +56,7 @@ Add a raw source — it's automatically processed into wiki pages.
 
 ## 2. Query the Wiki
 
-Use the Wiki MCP tools in a connected client. For a question about positional encoding, call `wiki_search` with `query="positional encoding"`, then call `wiki_read` with a returned page title or path. Cite the pages you used with `[[wikilinks]]` and flag stale or missing evidence. In a local checkout, use `wiki/index.md` to find pages.
+For a topic such as “machine learning algorithms and studies”, call `wiki_search(query="machine learning algorithms and studies", limit=3)` to rank catalog titles and descriptions. Use `page_type="source"` for captured papers or `page_type="synthesis"` for comparisons. Pass the returned path to `wiki_read` and request a section such as `Summary` or `Key Points`. For a phrase or benchmark buried inside the evidence, search with `mode="full_text"`. Cite the pages you read and flag stale or missing evidence. In a local checkout, search `wiki/index.md` for the same catalog entries.
 
 ## 3. Lint the Wiki
 

@@ -230,7 +230,7 @@ A source summary grounded in the raw evidence.
             self.assertIn("wiki/log.md", manifest)
             self.assertIn("raw/example.md", manifest)
             self.assertIn("status: ingested", raw.read_text())
-            self.assertIn("[[Example]]", (root / "wiki/index.md").read_text())
+            self.assertIn("[[sources/example|Example]] — A source summary grounded in the raw evidence.", (root / "wiki/index.md").read_text())
             self.assertIn("codex-cli", (root / "wiki/log.md").read_text())
 
     def test_interruption_after_raw_status_keeps_recoverable_git_manifest(self) -> None:

@@ -1,8 +1,8 @@
 // Minimal labs-wiki graph viewer.
 // Two renderers ship in this image:
-//   - "canvas":  the R1-R19 zero-dependency Canvas + Fruchterman-Reingold path
+//   - "canvas":  zero-dependency Canvas fallback
 //   - "webgl":   custom WebGL2 renderer (default).
-//                Uses server-precomputed x/y from /graph/overview — zero JS
+//                Groups server positions from /graph/overview — zero JS
 //                simulation, no drift. See webgl-renderer.js.
 // Pick at runtime via ?renderer=canvas in the URL or by editing config.js.
 // Everything below the renderer abstraction (filters, BFS path mode, NL ask,
@@ -14,6 +14,8 @@ import {
   shouldUseCoarsePointerTapSlop,
 } from "./pointer-gesture.js?v=__BUILD_ID__";
 import { renderMarkdown } from "./markdown.js?v=__BUILD_ID__";
+import { paintSky } from "./sky.js?v=__BUILD_ID__";
+import { layoutCommunities } from "./constellation.js?v=__BUILD_ID__";
 
 const cfg = window.__WIKI_GRAPH_CONFIG || {};
 // If apiBase is literally the placeholder (image built but entrypoint didn't
@@ -148,6 +150,7 @@ const state = {
   staleOnly: false,
   includeArchived: false,
   beforeSearch: null,
+  beforeSelection: null,
   selectionVersion: 0,
   askVersion: 0,
   surprises: false,
@@ -177,15 +180,17 @@ const state = {
   },
 };
 
-const COMMUNITY_PALETTE = ["#00ffd5", "#ffad00", "#009dff", "#ff16bd", "#9cff00", "#ff5326"];
-const OTHER_COMMUNITIES_COLOR = "#9760ff";
-const NEUTRAL = "#879ba5";
+// Keep each community recognizable while giving its stars a range of shades.
+// Seven steps per hue bound the size of the Canvas sprite cache.
+const COMMUNITY_HUES = [186, 278, 38, 326, 152, 12];
+const OTHER_HUE = 226;
+const hueColor = hue => `hsl(${hue} 100% 63%)`;
+const NEUTRAL = "#9aaac7";
 const classColors = new Map();
 
 function nodeColor(node) {
   if (state.health.active) return classColors.get(node.checkpoint_class) || NEUTRAL;
-  if (node.community == null || node.community === "") return NEUTRAL;
-  return state.communityColors.get(node.community) || OTHER_COMMUNITIES_COLOR;
+  return node.tint;
 }
 
 function isArchived(node) {
@@ -285,18 +290,20 @@ async function initWebgl() {
 }
 
 function nodeDiameter(node) {
-  const base = state.communityColors.has(node.community) ? 3 : 2.1;
-  return Math.min(16, base + 1.05 * Math.sqrt(node.degree || 0));
+  const base = state.communityColors.has(node.community) ? 3.5 : 2.7;
+  const size = Math.min(19, base + 1.32 * Math.sqrt(node.degree || 0));
+  return size * (isCoarsePointer ? 0.82 : 1);
 }
 
 function edgeStyle(r, g, b, alpha, width) {
   return { rgba: [r / 255, g / 255, b / 255, alpha], stroke: `rgba(${r},${g},${b},${alpha})`, width };
 }
 const edgeStyles = {
-  normal: edgeStyle(151, 181, 184, 0.10, 0.75),
-  dim: edgeStyle(129, 150, 156, 0.035, 0.75),
-  neighbor: edgeStyle(120, 212, 192, 0.58, 1.2),
-  path: edgeStyle(105, 240, 212, 0.93, 2.3),
+  normal: edgeStyle(137, 166, 255, 0.21, 0.85),
+  bridge: edgeStyle(150, 158, 255, 0.08, 0.75),
+  dim: edgeStyle(132, 150, 231, 0.045, 0.75),
+  neighbor: edgeStyle(138, 199, 255, 0.69, 1.2),
+  path: edgeStyle(112, 250, 255, 0.93, 2.3),
   cross: edgeStyle(238, 161, 135, 0.75, 1.2),
 };
 
@@ -331,7 +338,7 @@ function graphStyle() {
       if (state.highlightedId) return e.source === state.highlightedId || e.target === state.highlightedId
         ? edgeStyles.neighbor : edgeStyles.dim;
       if (state.surprises && e.cross_community) return edgeStyles.cross;
-      return edgeStyles.normal;
+      return e.cross_community ? edgeStyles.bridge : edgeStyles.normal;
     },
   };
 }
@@ -367,6 +374,19 @@ async function fetchJSON(path) {
   const res = await fetch(url, { credentials: "include" });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`);
   return res.json();
+}
+
+// Project the same stable layout into the available space on rotation.
+// Changing a filter never changes the relative positions of the remaining pages.
+function projectGraph() {
+  if (!state.graph) return false;
+  const surface = document.getElementById(gpuRenderer ? "graph-cosmos" : "graph");
+  const aspect = surface.clientWidth / Math.max(1, surface.clientHeight);
+  if (state.graph.aspect && Math.abs(aspect / state.graph.aspect - 1) < 0.2) return false;
+  state.graph.aspect = aspect;
+  state.graph.project(aspect);
+  state.beforeSearch = state.beforeSelection = null;
+  return true;
 }
 
 function applyFilters() {
@@ -410,12 +430,12 @@ function applyFilters() {
     gpuRenderer.syncData(nodes, edges);
     gpuLabels?.setNodes(nodes);
   }
-  fitViewToNodes({ all: Boolean(q) });
+  fitViewToNodes();
   if (!q && state.beforeSearch) {
-    if (gpuRenderer) gpuRenderer.restoreCamera(state.beforeSearch);
-    else { Object.assign(view, state.beforeSearch); updateZoomLevel(); }
+    restoreCamera(state.beforeSearch);
     state.beforeSearch = null;
   }
+  recenterSelection();
   updateSearchResults(q);
   updateAskResultsList();
   updateStats();
@@ -425,62 +445,6 @@ function applyFilters() {
   document.getElementById("empty-message").textContent = state.graph.nodes.length ? "No matching pages" : "The graph has no pages";
   document.getElementById("empty-clear").hidden = !state.graph.nodes.length;
   draw();
-}
-
-// ---------- Simple force-directed layout (Fruchterman-Reingold-ish) ---------
-
-function positionNodes(nodes, edges) {
-  const W = 2000, H = 2000;
-  const k = Math.sqrt((W * H) / Math.max(nodes.length, 1)) * 0.8;
-
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-
-  // Keep exported coordinates stable across searches and camera restoration.
-  if (nodes.every(n => Number.isFinite(n.x) && Number.isFinite(n.y))) return;
-
-  for (const n of nodes) {
-    if (n.x == null || n.y == null) {
-      n.x = Math.random() * W - W / 2;
-      n.y = Math.random() * H - H / 2;
-    }
-    n.vx = 0; n.vy = 0;
-  }
-
-  const ITER = 120;
-  let t = W / 10;
-  for (let it = 0; it < ITER; it++) {
-    // Repulsive
-    for (let i = 0; i < nodes.length; i++) {
-      const a = nodes[i];
-      for (let j = i + 1; j < nodes.length; j++) {
-        const b = nodes[j];
-        const dx = a.x - b.x, dy = a.y - b.y;
-        const dist2 = dx * dx + dy * dy + 0.01;
-        const force = (k * k) / dist2;
-        const fx = dx * force, fy = dy * force;
-        a.vx += fx; a.vy += fy;
-        b.vx -= fx; b.vy -= fy;
-      }
-    }
-    // Attractive
-    for (const e of edges) {
-      const a = byId.get(e.source), b = byId.get(e.target);
-      if (!a || !b) continue;
-      const dx = a.x - b.x, dy = a.y - b.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) + 0.01;
-      const force = (dist * dist) / k;
-      const fx = (dx / dist) * force;
-      const fy = (dy / dist) * force;
-      a.vx -= fx; a.vy -= fy;
-      b.vx += fx; b.vy += fy;
-    }
-    for (const n of nodes) {
-      const disp = Math.sqrt(n.vx * n.vx + n.vy * n.vy) + 0.01;
-      n.x += (n.vx / disp) * Math.min(disp, t);
-      n.y += (n.vy / disp) * Math.min(disp, t);
-    }
-    t *= 0.95;
-  }
 }
 
 // ---------- Canvas rendering ----------------------------------------------
@@ -583,43 +547,57 @@ function setScale(nextScale, anchorX = canvas.clientWidth / 2, anchorY = canvas.
   scheduleCanvasDraw();
 }
 
+function currentCamera() {
+  return gpuRenderer ? gpuRenderer.getCamera() : { ...view };
+}
+
+function restoreCamera(snapshot) {
+  if (gpuRenderer) gpuRenderer.restoreCamera(snapshot);
+  else { Object.assign(view, snapshot); updateZoomLevel(); }
+}
+
 function canvasFitScale() {
-  const gutter = isCoarsePointer ? 56 : 80;
+  const gutter = isCoarsePointer ? 22 : 42;
   const width = canvas.clientWidth - 2 * Math.min(gutter, canvas.clientWidth * 0.14);
   const height = canvas.clientHeight - 2 * Math.min(gutter, canvas.clientHeight * 0.14);
   return Math.min(MAX_SCALE, width / canvasFitExtent.width, height / canvasFitExtent.height);
 }
 
-function fitViewToNodes({ all = true } = {}) {
-  if (gpuRenderer) { gpuRenderer.fit({ all }); return; }
+function fitViewToNodes() {
+  if (gpuRenderer) { gpuRenderer.fit(); return; }
   const nodes = state.filtered.nodes;
   if (!nodes.length || !canvas.clientWidth || !canvas.clientHeight) return;
 
-  const bounds = graphBounds(nodes, all);
+  const bounds = graphBounds(nodes);
   if (!bounds) return;
-  const { minX, maxX, minY, maxY } = bounds.view;
+  const { minX, maxX, minY, maxY } = bounds;
 
   canvasFitExtent = { width: Math.max(maxX - minX, 120), height: Math.max(maxY - minY, 120) };
   const nextScale = canvasFitScale();
-  const targetX = canvas.clientWidth / 2;
-  const targetY = !all && isCoarsePointer ? canvas.clientHeight * 0.46 : canvas.clientHeight / 2;
   const centerX = (minX + maxX) / 2;
   const centerY = (minY + maxY) / 2;
 
   view.fitScale = nextScale;
   view.scale = nextScale;
-  view.tx = targetX - canvas.clientWidth / 2 - centerX * nextScale;
-  view.ty = targetY - canvas.clientHeight / 2 - centerY * nextScale;
+  view.tx = -centerX * nextScale;
+  view.ty = -centerY * nextScale;
   updateZoomLevel();
   scheduleCanvasDraw();
 }
 
+function recenterSelection() {
+  if (!state.highlightedId) return;
+  state.beforeSelection = currentCamera();
+  centerNodeInView(findNode(state.highlightedId));
+}
+
 function centerNodeInView(node) {
-  const stage = document.getElementById("graph-stage").getBoundingClientRect();
+  const stage = document.getElementById(gpuRenderer ? "graph-cosmos" : "graph").getBoundingClientRect();
   const panel = document.getElementById("node-panel");
   const reader = panel.getBoundingClientRect();
   let targetX = stage.width / 2, targetY = stage.height / 2;
   if (reader.left <= stage.left && reader.right >= stage.right) {
+    if (panel.classList.contains("expanded")) return;
     // The sheet can grow after the page and neighbors finish loading.
     const top = reader.bottom - parseFloat(getComputedStyle(panel).maxHeight);
     targetY = Math.max(26, (top - stage.top) / 2);
@@ -627,6 +605,8 @@ function centerNodeInView(node) {
     targetX = Math.min(targetX, Math.max(26, (reader.left - stage.left) / 2));
   }
   if (gpuRenderer) { gpuRenderer.focusNode(node.id, targetX, targetY); return; }
+  view.scale = Math.max(1.6, view.scale);
+  updateZoomLevel();
   view.tx = targetX - stage.width / 2 - node.x * view.scale;
   view.ty = targetY - stage.height / 2 - node.y * view.scale;
 }
@@ -701,17 +681,17 @@ function updatePathPanel() {
   const body = document.getElementById("path-panel-body");
   if (!body) return;
   if (!state.pathStart) {
-    body.innerHTML = "<span class='muted'>Click a node to set the start.</span>";
+    body.innerHTML = "<span class='muted'>Select a starting page.</span>";
     return;
   }
   const startNode = state.graph?.nodes.find((n) => n.id === state.pathStart);
   if (!state.pathEnd) {
-    body.innerHTML = `Start: <strong>${escapeHTML(startNode?.title || state.pathStart)}</strong><br/><span class='muted'>Click another node to set the end.</span>`;
+    body.innerHTML = `Start: <strong>${escapeHTML(startNode?.title || state.pathStart)}</strong><br/><span class='muted'>Select an ending page.</span>`;
     return;
   }
   if (!state.pathNodes.size) {
     const endNode = state.graph?.nodes.find((n) => n.id === state.pathEnd);
-    body.innerHTML = `No path found between <strong>${escapeHTML(startNode?.title || state.pathStart)}</strong> and <strong>${escapeHTML(endNode?.title || state.pathEnd)}</strong>.<br/><span class='muted'>Click again to reset.</span>`;
+    body.innerHTML = `No path found between <strong>${escapeHTML(startNode?.title || state.pathStart)}</strong> and <strong>${escapeHTML(endNode?.title || state.pathEnd)}</strong>.<br/><span class='muted'>Select a page to reset.</span>`;
     return;
   }
   const nodeById = new Map(state.graph.nodes.map((n) => [n.id, n]));
@@ -731,7 +711,7 @@ function updatePathPanel() {
     const n = nodeById.get(id);
     return `<li>${escapeHTML(n?.title || id)}</li>`;
   }).join("");
-  body.innerHTML = `Path length: <strong>${state.pathEdges.length}</strong> edges (${state.pathNodes.size} nodes)<ol>${items}</ol><span class='muted'>Click any node to reset.</span>`;
+  body.innerHTML = `Path length: <strong>${state.pathEdges.length}</strong> edges (${state.pathNodes.size} nodes)<ol>${items}</ol><span class='muted'>Select a page to reset.</span>`;
 }
 
 function escapeHTML(s) {
@@ -864,6 +844,7 @@ function enterCheckpointHealth() {
   state.health.active = true;
   document.getElementById("checkpoint-health-toggle")?.setAttribute("aria-pressed", "true");
   // Lazy-load the tracker the first time we enter the overlay.
+  if (state.highlightedId) showCheckpointDetail({ id: state.highlightedId });
   if (["idle", "unavailable"].includes(state.health.trackerStatus)) {
     state.health.trackerStatus = "loading";
     loadCheckpointTracker().then(() => {
@@ -977,23 +958,17 @@ const glowSprites = new Map();
 function glowSprite(color) {
   if (glowSprites.has(color)) return glowSprites.get(color);
   const sprite = document.createElement("canvas");
-  sprite.width = sprite.height = 80;
+  sprite.width = sprite.height = 96;
   const paint = sprite.getContext("2d");
-  const glow = paint.createRadialGradient(40, 40, 0, 40, 40, 40);
-  for (const [position, opacity] of [[0, 1], [0.42, 1], [0.47, 0.26], [0.62, 0.13], [0.82, 0.035], [1, 0]]) {
-    glow.addColorStop(position, `rgba(255,255,255,${opacity})`);
+  const glow = paint.createRadialGradient(48, 48, 0, 48, 48, 48);
+  glow.addColorStop(0, "white");
+  glow.addColorStop(0.05, "white");
+  glow.addColorStop(0.18, color);
+  for (const [radius, alpha] of [[.24, 74], [.32, 33], [.50, 12], [.72, 4], [1, 0]]) {
+    glow.addColorStop(radius, `color-mix(in srgb, ${color} ${alpha}%, transparent)`);
   }
   paint.fillStyle = glow;
-  paint.fillRect(0, 0, 80, 80);
-  paint.globalCompositeOperation = "source-in";
-  paint.fillStyle = color;
-  paint.fillRect(0, 0, 80, 80);
-  paint.globalCompositeOperation = "source-over";
-  const core = paint.createRadialGradient(40, 40, 0, 40, 40, 8);
-  core.addColorStop(0, "rgba(255,255,255,0.86)");
-  core.addColorStop(1, "rgba(255,255,255,0)");
-  paint.fillStyle = core;
-  paint.fillRect(32, 32, 16, 16);
+  paint.fillRect(0, 0, 96, 96);
   glowSprites.set(color, sprite);
   return sprite;
 }
@@ -1013,13 +988,13 @@ function drawCanvas() {
     edgePaths = buildEdgePaths(nodes, edges, canvasStyle);
   }
   const bounds = visibleWorldBounds();
-  const visibleNodes = nodes.filter(node => isNodeVisible(node, bounds, 20 / view.scale));
+  const visibleNodes = nodes.filter(node => isNodeVisible(node, bounds, 42 / view.scale));
   state.visibleNodes = visibleNodes;
   ctx.save();
   ctx.translate(width / 2 + view.tx, height / 2 + view.ty);
   ctx.scale(view.scale, view.scale);
   // Draw highlighted connections above the rest, regardless of export order.
-  for (const paint of [edgeStyles.normal, edgeStyles.dim, edgeStyles.cross, edgeStyles.neighbor, edgeStyles.path]) {
+  for (const paint of [edgeStyles.bridge, edgeStyles.normal, edgeStyles.dim, edgeStyles.cross, edgeStyles.neighbor, edgeStyles.path]) {
     const path = edgePaths.get(paint);
     if (!path) continue;
     ctx.strokeStyle = paint.stroke;
@@ -1032,13 +1007,13 @@ function drawCanvas() {
     const selected = canvasStyle.selected.has(n.id);
     const disagreement = state.health.active && state.health.disagreeNodeIds.has(n.id);
     ctx.globalAlpha = canvasStyle.alphaOf(n);
-    const glowRadius = 2.2 * r;
+    const glowRadius = 4 * r;
     ctx.drawImage(glowSprite(nodeColor(n)), n.x - glowRadius, n.y - glowRadius, 2 * glowRadius, 2 * glowRadius);
     if (selected || disagreement) {
       ctx.lineWidth = 1.6 / view.scale;
-      ctx.strokeStyle = disagreement ? "#ff6969" : "#c6fff2";
+      ctx.strokeStyle = disagreement ? "#ff6969" : "#f1eaff";
       ctx.beginPath();
-      ctx.arc(n.x, n.y, r + 2 / view.scale, 0, Math.PI * 2);
+      ctx.arc(n.x, n.y, r + 3 / view.scale, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
@@ -1058,14 +1033,14 @@ function drawCanvas() {
   for (const target of state.labelTargets) {
     const { node, label, highlighted, community, fontWorldPx, chipRadius, worldRect } = target;
     ctx.font = `500 ${fontWorldPx}px sans-serif`;
-    ctx.fillStyle = highlighted ? "rgba(20,46,48,.98)" : "rgba(16,29,33,.92)";
-    ctx.strokeStyle = highlighted ? "#66d2bb" : "rgba(121,160,157,.34)";
+    ctx.fillStyle = highlighted ? "#242852" : "#10142cf2";
+    ctx.strokeStyle = highlighted || community ? nodeColor(node) : "#48557c";
     ctx.lineWidth = (highlighted ? 1.5 : 1) / view.scale;
     pathRoundedRect(worldRect.x, worldRect.y, worldRect.w, worldRect.h, chipRadius);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = community ? nodeColor(node) : "#e5efee";
+    ctx.fillStyle = "#edf1ff";
     ctx.fillText(label, node.x, worldRect.y + worldRect.h / 2);
   }
 
@@ -1083,6 +1058,9 @@ function clearSelection({ redraw = true } = {}) {
   const restoreFocus = panel.contains(document.activeElement);
   state.highlightedId = null;
   panel.classList.add("hidden");
+  expandReader(false);
+  if (state.beforeSelection) restoreCamera(state.beforeSelection);
+  state.beforeSelection = null;
   document.getElementById("checkpoint-detail").classList.add("hidden");
   if (restoreFocus) {
     const fallback = document.getElementById(mobileDrawer.matches ? "sidebar-toggle" : "search");
@@ -1106,6 +1084,7 @@ function selectNode(node) {
   const panel = document.getElementById("node-panel");
   if (!panel.contains(document.activeElement)) detailOpener = document.activeElement;
   if (mobileDrawer.matches && document.body.classList.contains("sidebar-open")) closeSidebar(false);
+  if (!state.highlightedId) state.beforeSelection = currentCamera();
   state.highlightedId = node.id;
   showNodePanel(node);
   centerNodeInView(node);
@@ -1357,10 +1336,16 @@ function populateFilters() {
     state[key] = select.value;
   }
   const communities = countsBy(nodes, "community");
-  state.communityColors = new Map(communities.slice(0, COMMUNITY_PALETTE.length).map(([c], i) => [c, COMMUNITY_PALETTE[i]]));
+  state.communityColors = new Map(communities.slice(0, COMMUNITY_HUES.length).map(([c], i) => [c, COMMUNITY_HUES[i]]));
+  for (const node of nodes) {
+    const hue = state.communityColors.get(node.community) ?? OTHER_HUE;
+    const shift = (node.id.length + (node.degree || 0)) % 7 - 3;
+    node.tint = node.community == null || node.community === "" ? NEUTRAL
+      : `hsl(${hue + 4 * shift} 100% ${59 + 3 * Math.abs(shift)}%)`;
+  }
   const classes = countsBy(nodes, "checkpoint_class");
   classColors.clear();
-  classes.forEach(([name], i) => classColors.set(name, COMMUNITY_PALETTE[i] || `hsl(${Math.round(i * 137.5) % 360} 85% 68%)`));
+  classes.forEach(([name], i) => classColors.set(name, hueColor(COMMUNITY_HUES[i] ?? Math.round(i * 137.5) % 360)));
   options("type-filter", "typeFilter", countsBy(nodes, "page_type"));
   options("tier-filter", "tierFilter", countsBy(nodes, "tier"));
   options("community-filter", "communityFilter", communities, clusterLabel);
@@ -1468,11 +1453,12 @@ function updateLegend() {
         const select = document.getElementById("community-filter");
         select.value = pressed ? "" : community;
         select.dispatchEvent(new Event("change", { bubbles: true }));
+        if (mobileDrawer.matches) closeSidebar();
       });
     }
     const swatch = document.createElement("span");
     swatch.className = "swatch";
-    swatch.style.backgroundColor = color;
+    swatch.style.color = color;
     const name = document.createElement("span");
     name.className = "legend-name";
     name.textContent = label;
@@ -1486,18 +1472,18 @@ function updateLegend() {
   }
   if (!health) {
     const remaining = new Map(communityCounts);
-    const communities = new Map([...state.communityColors].map(([value, color]) => [String(value), color]));
+    const communities = new Map([...state.communityColors].map(([value, hue]) => [String(value), hueColor(hue)]));
     if (state.communityFilter && !communities.has(state.communityFilter)) {
-      communities.set(state.communityFilter, OTHER_COMMUNITIES_COLOR);
+      communities.set(state.communityFilter, hueColor(OTHER_HUE));
     }
     for (const [value, color] of communities) {
-      row(clusterLabel(value), remaining.get(value) || 0, color, value);
+      row(overviewClusterLabel(value), remaining.get(value) || 0, color, value);
       remaining.delete(value);
     }
     const unassigned = remaining.get("") || 0;
     remaining.delete("");
     const other = [...remaining.values()].reduce((sum, count) => sum + count, 0);
-    if (other) row("Other communities", other, OTHER_COMMUNITIES_COLOR);
+    if (other) row("Other communities", other, hueColor(OTHER_HUE));
     if (unassigned) row("No community", unassigned, NEUTRAL);
     if (focusedCommunity && !communities.has(focusedCommunity)) {
       const select = document.getElementById("community-filter");
@@ -1557,11 +1543,10 @@ async function loadGraph() {
       }
       return { source: nodes[a].id, target: nodes[b].id, cross_community };
     });
-    const graph = { nodes, edges };
-    state.graph = graph;
     if (tryWebgl) await initWebgl();
     if (version !== loadVersion) return;
-    if (!gpuRenderer) positionNodes(graph.nodes, graph.edges);
+    state.graph = { nodes, edges, project: layoutCommunities(nodes) };
+    projectGraph();
     populateFilters();
     resize();
     applyFilters();
@@ -1581,7 +1566,7 @@ async function loadGraph() {
     if (version !== loadVersion) return;
     const timestamp = Date.parse(stats.last_rebuild);
     buildTime.textContent = Number.isFinite(timestamp)
-      ? `Last rebuild ${new Date(timestamp).toLocaleString()}` : "Last rebuild unavailable";
+      ? `Rebuilt ${new Date(timestamp).toLocaleString(undefined, {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"})}` : "Last rebuild unavailable";
     if (stats.sync_status === "error") {
       graphStatus = "Graph refresh failed";
       updateConnection();
@@ -1609,11 +1594,44 @@ function resetFilters({ includeArchived = false } = {}) {
   applyFilters();
 }
 
+function expandReader(expanded) {
+  const panel = document.getElementById("node-panel");
+  panel.classList.toggle("expanded", expanded);
+  if (!expanded && state.highlightedId) {
+    centerNodeInView(findNode(state.highlightedId));
+    draw();
+  }
+  const button = document.getElementById("node-panel-expand");
+  button.setAttribute("aria-pressed", String(expanded));
+  button.setAttribute("aria-label", expanded ? "Collapse page" : "Expand page");
+  button.querySelector("use").setAttribute("href", expanded ? "#i-collapse" : "#i-expand");
+}
+
 function bindUI() {
+  document.getElementById("node-panel-expand").addEventListener("click", () => {
+    expandReader(!document.getElementById("node-panel").classList.contains("expanded"));
+  });
+  new ResizeObserver(() => {
+    if (projectGraph()) {
+      const {nodes, edges} = state.filtered;
+      gpuRenderer?.syncData(nodes, edges);
+      fitViewToNodes();
+      recenterSelection();
+      draw();
+    } else if (state.highlightedId) {
+      // A small resize can still switch between a bottom sheet and side panel.
+      // Wait until the renderer has adjusted its camera to the new dimensions.
+      requestAnimationFrame(() => {
+        if (!state.highlightedId) return;
+        centerNodeInView(findNode(state.highlightedId));
+        draw();
+      });
+    }
+  }).observe(document.getElementById("graph-stage"));
   const search = document.getElementById("search");
   search.addEventListener("input", (e) => {
     if (state.graph && !state.search.trim() && e.target.value.trim()) {
-      state.beforeSearch = gpuRenderer ? gpuRenderer.getCamera() : { ...view };
+      state.beforeSearch = state.beforeSelection || currentCamera();
     }
     state.search = e.target.value;
     applyFilters();
@@ -1699,7 +1717,11 @@ function bindUI() {
   closeSidebar(false);
   // Allow Esc to dismiss the drawer for keyboard users.
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Tab" && document.body.classList.contains("sidebar-open")) {
+    if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches("input, select, textarea")) {
+      e.preventDefault();
+      if (mobileDrawer.matches) openSidebar();
+      search.focus();
+    } else if (e.key === "Tab" && document.body.classList.contains("sidebar-open")) {
       const focusable = [...document.querySelectorAll("#sidebar button, #sidebar input, #sidebar select, #sidebar summary")]
         .filter(el => !el.disabled && el.checkVisibility());
       const first = focusable[0], last = focusable.at(-1);
@@ -1734,7 +1756,8 @@ function openSidebar() {
   document.getElementById("node-panel").inert = true;
   document.getElementById("sidebar-backdrop").hidden = false;
   document.getElementById("sidebar-toggle").setAttribute("aria-expanded", "true");
-  document.getElementById("search").focus({ preventScroll: true });
+  sidebar.scrollTop = 0;
+  document.getElementById("sidebar-close").focus({ preventScroll: true });
 }
 function closeSidebar(restoreFocus = true) {
   const sidebar = document.getElementById("sidebar");
@@ -1771,3 +1794,4 @@ function subscribeSSE() {
 
 bindUI();
 loadGraph().then(subscribeSSE);
+paintSky(document.getElementById("sky"));

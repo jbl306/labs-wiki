@@ -4,8 +4,10 @@ import test from "node:test";
 import {
   buildLabelTargets,
   getNodeScreenPosition,
+  graphBounds,
   pickNodeAtScreenPoint,
 } from "../interaction-targets.js";
+import { layoutCommunities } from "../constellation.js";
 
 const canvasSize = { width: 390, height: 844 };
 const view = { scale: 0.05, tx: 0, ty: 0 };
@@ -93,4 +95,26 @@ test("overview labels choose one hub per community and phone zoom reveals page t
   const detail = buildLabelTargets({ ...options, view: { ...options.view, scale: 2 } });
   assert.ok(detail.some(target => target.label === "Wind model"));
   assert.ok(detail.every(target => target.label === target.node.title));
+});
+
+test("rotating a graph with unplaced pages preserves every page and restores its positions", () => {
+  const nodes = [
+    { id: "a", community: 1, x: -100, y: 0 },
+    { id: "b", community: 1, x: 100, y: 0 },
+    { id: "missing", community: 1 },
+    { id: "single", community: 2, x: 15, y: 15 },
+  ];
+  const project = layoutCommunities(nodes);
+  project(0.55);
+  const portrait = structuredClone(nodes);
+  project(2);
+  const bounds = graphBounds(nodes);
+  assert.ok(bounds.maxX > bounds.minX && bounds.maxY > bounds.minY);
+  for (const {x, y} of nodes) {
+    assert.ok(bounds.minX <= x && x <= bounds.maxX);
+    assert.ok(bounds.minY <= y && y <= bounds.maxY);
+  }
+  assert.equal(new Set(nodes.map(n => `${n.x},${n.y}`)).size, nodes.length);
+  project(0.55);
+  assert.deepEqual(nodes, portrait);
 });

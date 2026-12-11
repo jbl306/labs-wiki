@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#101d21" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+<meta name="theme-color" content="#080b1c" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>Knowledge graph · Labs Wiki</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101d21'/%3E%3Cpath d='M6 23 15 6l11 17H6M15 6l2 20' stroke='%2389dbbf' stroke-width='2' fill='none'/%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 4Q22 18 34 20Q22 22 20 36Q18 22 6 20Q18 18 20 4Z' fill='%23b5a2ff'/%3E%3Cellipse cx='20' cy='20' rx='20' ry='7' fill='none' stroke='%238cdcff' stroke-width='2' transform='rotate(-36 20 20)'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="styles.css?v=__BUILD_ID__" />
 <link rel="modulepreload" href="app.js?v=__BUILD_ID__" />
 <link rel="modulepreload" href="interaction-targets.js?v=__BUILD_ID__" />
@@ -17,7 +17,11 @@
 </head>
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-  <symbol id="i-network" viewBox="0 0 24 24"><path d="m5 17 6-11 8 11H5Zm6-11 1 14"/><circle cx="5" cy="17" r="2.3"/><circle cx="11" cy="5" r="2.5"/><circle cx="19" cy="17" r="2.3"/><circle cx="12" cy="20" r="1.5"/></symbol>
+  <symbol id="i-network" viewBox="0 0 24 24"><path d="m6 16 5-10 7 10H6"/><g fill="currentColor"><circle cx="5" cy="17" r="2.4"/><circle cx="11" cy="5" r="2.4"/><circle cx="19" cy="17" r="2.4"/></g></symbol>
+  <symbol id="i-community" viewBox="0 0 24 24"><circle cx="7" cy="7" r="3.5"/><circle cx="17" cy="7" r="3.5"/><circle cx="7" cy="17" r="3.5"/><circle cx="17" cy="17" r="3.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 10V4h6M4 4l6 6m10 4v6h-6m6 0-6-6"/></symbol>
+  <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M10 4v6H4m6 0L4 4m10 16v-6h6m-6 0 6 6"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
@@ -33,12 +37,30 @@
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9l-6-6zM13 3v6h6M9 13h6m-6 4h4"/></symbol>
 </svg>
 <header class="masthead">
-  <div class="brand"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-network"/></svg></span>Labs Wiki</div>
+  <div class="identity">
+    <svg class="brand-mark" aria-hidden="true" viewBox="0 0 44 44">
+      <defs>
+        <linearGradient id="orbit" x2="1" y2=".65"><stop stop-color="#7dedff"/><stop offset=".55" stop-color="#9785ff"/><stop offset="1" stop-color="#e1a7ff"/></linearGradient>
+      </defs>
+      <ellipse cx="22" cy="22" rx="23" ry="8" transform="rotate(-35 22 22)" stroke="url(#orbit)" stroke-width="2" fill="none"/>
+      <path d="M22 4Q24 19 36 22Q24 24 22 40Q20 25 8 22Q20 19 22 4Z" fill="url(#orbit)"/>
+      <circle cx="22" cy="22" r="3" fill="white"/><circle cx="9" cy="24" r="2.3" fill="#9dffff"/>
+      <path d="M33 2v8m-4-4h8" stroke="#e7eaff" stroke-linecap="round" stroke-width="1.6"/>
+    </svg>
+    <span class="brand">Labs Wiki</span>
+    <h1 id="graph-title">Knowledge graph</h1>
+  </div>
+  <p id="stats">
+    <span><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg><b id="stat-pages">—</b> <span>pages</span></span>
+    <span><svg class="icon" aria-hidden="true"><use href="#i-network"/></svg><b id="stat-edges">—</b> <span>edges</span></span>
+    <span><svg class="icon" aria-hidden="true"><use href="#i-community"/></svg><b id="stat-communities">—</b> <span>communities</span></span>
+  </p>
   <div class="sync-controls">
     <span id="connection-state" role="status" data-state="loading">Connecting</span>
     <button id="rebuild-btn" class="icon-btn" title="Reload graph" aria-label="Reload graph"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
   </div>
 </header>
+<canvas id="sky" aria-hidden="true"></canvas>
 <div id="sidebar-backdrop" hidden></div>
 <aside id="sidebar" aria-labelledby="explore-title">
   <div class="sidebar-heading">
@@ -46,8 +68,8 @@
     <button id="sidebar-close" class="icon-btn" aria-label="Close controls"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <section class="page-search">
-    <label for="search">Search pages</label>
-    <div class="search-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Title or tag" autocomplete="off" /></div>
+    <label class="sr-only" for="search">Search pages</label>
+    <div class="search-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search pages" autocomplete="off" enterkeyhint="search" aria-keyshortcuts="/" /><kbd aria-hidden="true">/</kbd></div>
     <div id="search-meta" role="status" class="muted"></div>
     <ul id="search-results" class="result-list" aria-label="Matching pages" hidden></ul>
   </section>
@@ -79,35 +101,19 @@
       </div>
     </details>
   </div>
-  <section id="checkpoint-detail" class="hidden">
-    <h3>Checkpoint disagreement</h3>
-    <div id="checkpoint-detail-body" class="muted"></div>
-  </section>
   <section id="legend" aria-label="Graph legend"></section>
-  <footer id="build-time"></footer>
+  <footer><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span id="build-time"></span></footer>
 </aside>
 <main id="canvas-host" aria-labelledby="graph-title">
-  <header class="graph-heading">
-    <div>
-      <h1 id="graph-title">Knowledge graph</h1>
-      <div class="graph-scope">
-        <p id="stats">
-          <span><b id="stat-pages">—</b> <span>pages</span></span>
-          <span><b id="stat-edges">—</b> <span>edges</span></span>
-          <span><b id="stat-communities">—</b> <span>communities</span></span>
-        </p>
-        <button id="scope-clear" hidden>Clear filters</button>
-      </div>
-    </div>
-    <button id="sidebar-toggle" aria-label="Search and graph controls" aria-controls="sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg> Explore</button>
-  </header>
   <div id="graph-stage">
     <canvas id="graph" aria-label="Page connections"></canvas>
     <div id="graph-cosmos" hidden></div>
+    <button id="scope-clear" hidden>Clear filters<svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     <div class="map-tools">
       <div id="mode-controls" class="dock" role="group" aria-label="Graph modes">
-        <button id="path-mode-toggle" aria-pressed="false" title="Trace a path between pages"><svg class="icon" aria-hidden="true"><use href="#i-path"/></svg> Path</button>
-        <button id="checkpoint-health-toggle" aria-pressed="false" title="Checkpoint health"><svg class="icon" aria-hidden="true"><use href="#i-health"/></svg> Health</button>
+        <button id="sidebar-toggle" aria-label="Explore pages and graph controls" aria-controls="sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>Explore</span></button>
+        <button id="path-mode-toggle" aria-label="Path" aria-pressed="false" title="Trace a path between pages"><svg class="icon" aria-hidden="true"><use href="#i-path"/></svg><span>Path</span></button>
+        <button id="checkpoint-health-toggle" aria-label="Health" aria-pressed="false" title="Checkpoint health"><svg class="icon" aria-hidden="true"><use href="#i-health"/></svg><span>Health</span></button>
       </div>
       <div id="view-controls" class="dock" role="group" aria-label="Graph view controls">
         <button id="zoom-out" class="icon-btn" aria-label="Zoom out" title="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
@@ -129,10 +135,16 @@
   </div>
 </main>
 <section id="node-panel" aria-labelledby="node-title" class="hidden">
-  <header class="reader-bar"><span><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg> Wiki page</span><button id="node-panel-close" class="icon-btn" aria-label="Close node details"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+  <header class="reader-bar"><span><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg> Wiki page</span>
+    <button id="node-panel-expand" class="icon-btn" aria-label="Expand page" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg></button>
+    <button id="node-panel-close" class="icon-btn" aria-label="Close node details"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
   <div class="reader-body">
     <h2 id="node-title" tabindex="-1"></h2>
     <div class="muted" id="node-meta"></div>
+    <section id="checkpoint-detail" class="hidden">
+      <h3>Checkpoint disagreement</h3>
+      <div id="checkpoint-detail-body" class="muted"></div>
+    </section>
     <p id="node-summary"></p>
     <div id="node-content" class="node-content"></div>
     <h3>Neighbors</h3>

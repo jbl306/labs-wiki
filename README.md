@@ -173,7 +173,10 @@ See [docs/memory-model.md](docs/memory-model.md) for details.
 
 The knowledge graph links all wiki pages by wikilinks and tier co-occurrence, runs community detection, and identifies checkpoint health.
 
-In the graph UI, select a community in **Explore** to filter the map. Select it again to return to the wider view. Search by title or tag and press Enter to open a page, or use **Ask the graph** for a question. **Path** traces connections between two pages, and **Health** shows checkpoint classifications. On smaller screens, the **Explore** button opens the same controls.
+The [graph explorer](https://graph.jbl-lab.com/) groups pages into constellations. Colors identify communities, larger stars have more links, and lines show actual connections. The layout adapts to the screen, so use **Path** to check how pages connect. **Health** switches colors to checkpoint classes and shows disagreements in the page reader.
+
+- Open **Explore** to filter by community. Select the same community again to clear it. Press `/` to search by title or tag, then Enter to read a page. **Ask the graph** takes a question.
+- On a phone, drag to pan and pinch to zoom, including over a label. Tap a star or label to read the page. Expand the reader for more space or close it to return to the map.
 
 ```bash
 # Build the graph and generate the checkpoint tracker report

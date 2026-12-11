@@ -7,7 +7,7 @@ import { graphBounds } from "./interaction-targets.js?v=__BUILD_ID__";
 // node) which caused positions to drift off-screen, and its flat point
 // dots looked drab. This renderer:
 //
-//   1. Uses the server's x/y directly — zero JS simulation, zero drift.
+//   1. Uses the projected community coordinates — zero JS simulation, zero drift.
 //   2. Draws antialiased community-colored points and selection/health rings.
 //   3. Tracers thin links underneath in a single line draw call.
 //   4. Owns its own pan/zoom (wheel + drag + pinch) and click hit-test.
@@ -87,15 +87,17 @@ uniform float u_dpr;
 out vec4 v_color;
 out float v_alpha;
 out float v_selected;
+out float v_flare;
 void main() {
   vec3 p = u_view * vec3(a_pos, 1.0);
   gl_Position = vec4(p.xy, 0.0, 1.0);
   // Inflate selected nodes slightly so their ring reads at any zoom.
   float s = a_size * (abs(a_selected) > 0.5 ? 1.65 : 1.0);
-  gl_PointSize = 2.2 * s * u_dpr; // Include the glow around the original disc.
+  gl_PointSize = 4.0 * s * u_dpr; // Include the glow around the original disc.
   v_color = a_color;
   v_alpha = a_alpha;
   v_selected = a_selected;
+  v_flare = smoothstep(7.0, 13.0, s);
 }`;
 
 const POINT_FS = `#version 300 es
@@ -103,21 +105,26 @@ precision highp float;
 in vec4 v_color;
 in float v_alpha;
 in float v_selected;
+in float v_flare;
 out vec4 fragColor;
 void main() {
   // Measure from the center in units of the solid node radius.
-  float d = length(gl_PointCoord * 2.0 - 1.0) * 2.2;
-  if (d >= 2.2) discard;
+  vec2 p = (gl_PointCoord * 2.0 - 1.0) * 4.0;
+  float d = length(p);
+  if (d >= 4.0) discard;
   float aa = clamp(fwidth(d) * 0.5, 0.035, 0.22);
-  float core = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, d);
-  float falloff = 1.0 - smoothstep(0.90, 2.2, d);
-  float halo = 0.28 * falloff * falloff;
-  float heat = 0.86 * (1.0 - smoothstep(0.0, 0.45, d));
-  vec3 col = mix(v_color.rgb, vec3(1.0), heat);
-  float ring = step(0.5, abs(v_selected)) * (1.0 - smoothstep(0.08, 0.27, abs(d - 1.03)));
-  vec3 ringColor = v_selected < 0.0 ? vec3(1.0, 0.38, 0.40) : vec3(0.8, 1.0, 0.96);
+  float core = 1.0 - smoothstep(0.74 - aa, 1.07 + aa, d);
+  float halo = 0.55 * exp(-1.55 * max(d - 1.0, 0.0)) * (1.0 - smoothstep(3.0, 4.0, d));
+  // A luminous center, then a band of pure color fading into a deeper halo.
+  vec3 tint = mix(v_color.rgb, v_color.rgb * v_color.rgb, smoothstep(0.5, 1.8, d));
+  vec3 col = mix(tint, vec3(1.0), 1.0 - smoothstep(0.18, 0.78, d));
+  float ring = step(0.5, abs(v_selected)) * (1.0 - smoothstep(0.045, 0.095 + aa, abs(d - 1.48)));
+  vec3 ringColor = v_selected < 0.0 ? vec3(1.0, 0.38, 0.40) : vec3(0.97, 0.94, 1.0);
   col = mix(col, ringColor, ring);
-  float a = max(max(core, halo), ring) * v_alpha;
+  // Fine diffraction spikes distinguish the brightest hubs from small stars.
+  float spike = v_flare * exp(-10.0 * min(abs(p.x), abs(p.y))) * (1.0 - smoothstep(0.9, 3.8, d));
+  col = mix(col, vec3(1.0), spike * 0.75);
+  float a = max(max(core, halo), max(spike, ring)) * v_alpha;
   fragColor = vec4(col * a, a);
 }`;
 
@@ -277,7 +284,7 @@ export function createWebglRenderer({ container, onPointClick, onBackgroundClick
     canvas.width = width;
     canvas.height = height;
     gl.viewport(0, 0, canvas.width, canvas.height);
-    if (fitBounds && w && h) {
+    if (bbox && w && h) {
       const relativeZoom = cam.scale / overviewScale;
       updateFitScale();
       cam.scale = Math.min(20, Math.max(fitScale, overviewScale * relativeZoom));
@@ -424,33 +431,22 @@ export function createWebglRenderer({ container, onPointClick, onBackgroundClick
 
   // ---------- Camera -----------------------------------------------------
 
-  // Cached graph bbox + fit scale — computed during fit(). Used by
-  // clampCamera() so the user can never pan into the void: we allow the
-  // centre to roam only a small fraction of the viewport beyond the
-  // trimmed bbox. fitScale is the minimum allowed cam.scale so users
-  // can't zoom out past "everything fits".
-  let bbox = null; // { minX, maxX, minY, maxY }
-  let fitBounds = null;
+  let bbox = null;
   let fitScale = 0.05;
   let overviewScale = 0.4;
 
   function updateFitScale() {
-    const width = Math.max(fitBounds.maxX - fitBounds.minX, 1);
-    const height = Math.max(fitBounds.maxY - fitBounds.minY, 1);
-    overviewScale = Math.min(viewW * 0.8 / width, viewH * 0.8 / height, 3);
+    const width = Math.max(bbox.maxX - bbox.minX, 1);
+    const height = Math.max(bbox.maxY - bbox.minY, 1);
+    overviewScale = Math.min(viewW * 0.92 / width, viewH * 0.91 / height, 3);
     fitScale = overviewScale * 0.85;
   }
 
-  function fit({ all = true } = {}) {
-    if (!nodes.length || !viewW || !viewH) return;
-    // Percentile-trimmed bbox so a handful of disconnected outliers don't
-    // squash the dense core to a postage stamp. Server x/y range can be
-    // [-1000, 1000] but 90% of nodes typically pack much tighter.
-    const bounds = graphBounds(nodes, all);
-    if (!bounds) return;
-    bbox = bounds.full;
-    fitBounds = bounds.view;
-    const { minX, maxX, minY, maxY } = fitBounds;
+  function fit() {
+    if (!viewW || !viewH) return;
+    bbox = graphBounds(nodes);
+    if (!bbox) return;
+    const { minX, maxX, minY, maxY } = bbox;
     updateFitScale();
     cam.scale = overviewScale;
     cam.x = (minX + maxX) / 2;
@@ -473,8 +469,7 @@ export function createWebglRenderer({ container, onPointClick, onBackgroundClick
     const halfW = (viewW || 0) / (2 * cam.scale);
     const halfH = (viewH || 0) / (2 * cam.scale);
     // Allow camera centre to roam only ~25% of a viewport beyond the
-    // trimmed bbox. Combined with the fitScale floor below, this means
-    // at minimum zoom the bbox always fills ≥80% of the viewport.
+    // bounds of the visible pages.
     const slackX = halfW * 0.25;
     const slackY = halfH * 0.25;
     if (cam.x < bbox.minX - slackX) cam.x = bbox.minX - slackX;
@@ -541,7 +536,11 @@ export function createWebglRenderer({ container, onPointClick, onBackgroundClick
   // some Android Chrome / iOS Safari builds. Mouse pointers still get
   // capture so drags off-canvas keep working.
 
+  // The canvas and HTML label buttons share one gesture surface.
+  const events = new AbortController();
+  const listener = { signal: events.signal };
   const pointers = new Map();
+  let pressTarget = null;
   let dragging = false;
   let pinching = false;
   let prevPinchDist = 0;
@@ -567,10 +566,11 @@ export function createWebglRenderer({ container, onPointClick, onBackgroundClick
     prevPinchMidY = (pts[0].y + pts[1].y) / 2 - rect.top;
   }
 
-  canvas.addEventListener("pointerdown", (e) => {
+  container.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
+    pressTarget = e.target;
     if (e.pointerType === "mouse") {
-      try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      try { pressTarget.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
     }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pressX = e.clientX; pressY = e.clientY; moved = false;
@@ -585,9 +585,9 @@ export function createWebglRenderer({ container, onPointClick, onBackgroundClick
       pinching = false;
       canvas.style.cursor = "grabbing";
     }
-  });
+  }, listener);
 
-  canvas.addEventListener("pointermove", (e) => {
+  container.addEventListener("pointermove", (e) => {
     const ptr = pointers.get(e.pointerId);
     if (!ptr) return;
     const prevX = ptr.x, prevY = ptr.y;
@@ -634,7 +634,7 @@ export function createWebglRenderer({ container, onPointClick, onBackgroundClick
       needsRedraw = true;
       schedule();
     }
-  });
+  }, listener);
 
   function endPointer(e) {
     if (!pointers.has(e.pointerId)) return;
@@ -650,8 +650,9 @@ export function createWebglRenderer({ container, onPointClick, onBackgroundClick
     if (pointers.size === 0) {
       dragging = false;
       canvas.style.cursor = "grab";
-      // Treat as click if not moved.
-      if (!moved && e.type === "pointerup") {
+      moved ||= e.type === "pointercancel" || Math.hypot(e.clientX - pressX, e.clientY - pressY) > tapSlop();
+      // Label taps use the button's native click, never a canvas hit test.
+      if (!moved && pressTarget === canvas) {
         const rect = canvas.getBoundingClientRect();
         const px = e.clientX - rect.left;
         const py = e.clientY - rect.top;
@@ -661,8 +662,12 @@ export function createWebglRenderer({ container, onPointClick, onBackgroundClick
       }
     }
   }
-  canvas.addEventListener("pointerup", endPointer);
-  canvas.addEventListener("pointercancel", endPointer);
+  container.addEventListener("pointerup", endPointer, listener);
+  container.addEventListener("pointercancel", endPointer, listener);
+  container.addEventListener("click", e => {
+    // Captured drags can still produce clicks. Keyboard activation has detail 0.
+    if (e.detail && (moved || e.target !== pressTarget)) e.stopPropagation();
+  }, { ...listener, capture: true });
 
   function zoomAt(nextScale, anchorX, anchorY) {
     // Floor at fitScale (no zooming out beyond "everything fits") so a
@@ -679,16 +684,17 @@ export function createWebglRenderer({ container, onPointClick, onBackgroundClick
     schedule();
   }
 
-  canvas.addEventListener("wheel", (e) => {
+  container.addEventListener("wheel", (e) => {
     e.preventDefault();
+    if (pointers.size) moved = true;
     const factor = Math.exp(-e.deltaY * 0.0015);
     const rect = canvas.getBoundingClientRect();
     zoomAt(cam.scale * factor, e.clientX - rect.left, e.clientY - rect.top);
-  }, { passive: false });
+  }, { ...listener, passive: false });
 
   const ro = new ResizeObserver(() => resize());
   ro.observe(container);
-  window.addEventListener("resize", resize);
+  window.addEventListener("resize", resize, listener);
 
   // ---------- Draw loop --------------------------------------------------
 
@@ -740,7 +746,7 @@ export function createWebglRenderer({ container, onPointClick, onBackgroundClick
 
   function destroy() {
     ro.disconnect();
-    window.removeEventListener("resize", resize);
+    events.abort();
     transformObservers.clear();
     canvas.remove();
   }
